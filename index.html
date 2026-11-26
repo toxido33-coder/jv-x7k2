@@ -27,6 +27,9 @@
     color: #7fe9ff; font-size: 26px; padding: 8px; opacity: .7; }
   #orb { width: min(88vw, 460px); aspect-ratio: 1; }
   #status { margin-top: 6px; font-size: 17px; color: #bff4ff; min-height: 24px; text-align: center; }
+  #micMeter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+  #micMeter .bar { width: 120px; height: 6px; background: #0b2a31; border-radius: 3px; overflow: hidden; direction: ltr; }
+  #micFill { height: 100%; width: 0; background: #22d3ee; border-radius: 3px; transition: width .08s linear; }
   #hint { margin-top: 4px; font-size: 13px; color: #5aa9b8; min-height: 18px; }
   #captions { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 18px); left: 20px; right: 20px;
     max-height: 26vh; overflow: hidden; text-align: center; font-size: 15px; line-height: 1.45; }
@@ -142,6 +145,7 @@
   <div id="nameTag">JARVIS</div>
   <canvas id="orb"></canvas>
   <div id="status">הקש כדי לדבר</div>
+  <div id="micMeter" class="hidden"><span>🎙</span><div class="bar"><div id="micFill"></div></div></div>
   <div id="hint"></div>
   <div id="captions"><div id="capUser"></div><div id="capBot"></div></div>
   <button id="nbBtn" aria-label="המחברת שלי">☰</button>
@@ -228,6 +232,7 @@ $('saveBtn').onclick = async () => {
   S.set('voice', $('kVoice').value);
   S.set('prompt', $('kPrompt').value.trim() || DEFAULT_PROMPT);
   S.set('search', $('kSearch').checked ? '1' : '0');
+  S.del('compat');
   if (pin) { S.set('pin', await sha(pin)); unlocked = true; }
   state = 'idle';
   route();
@@ -253,7 +258,7 @@ registerProcessor('jv-rec',R);`;
 
 let ws = null, ctx = null, micStream = null, micNode = null, srcNode = null, muteNode = null;
 let inAnalyser = null, outAnalyser = null, workletReady = false;
-let state = 'idle', setupDone = false, usingNoSearch = false, triedNoSearch = false;
+let state = 'idle', setupDone = false;
 let nextTime = 0; const playing = new Set();
 let leftover = new Float32Array(0);
 let userText = '', botText = '', turnDone = false;
@@ -679,7 +684,9 @@ function renderPanel() {
 $('nbBtn').addEventListener('click', e => { e.stopPropagation(); $('panel').classList.remove('hidden'); renderPanel(); });
 $('panelClose').onclick = () => $('panel').classList.add('hidden');
 
-function buildSetup(search) {
+// level 0 = everything, 1 = without custom voice-detection tuning, 2 = also without Google Search
+function buildSetup(level) {
+  const search = level < 2 && S.get('search') !== '0';
   const setup = {
     model: 'models/' + MODEL,
     generationConfig: {
@@ -692,24 +699,33 @@ function buildSetup(search) {
     tools: [TOOLS_DECL]
   };
   if (search) setup.tools.push({ googleSearch: {} });
+  if (level < 1) {
+    // Hear quiet speech, and don't cut the user off during short pauses.
+    setup.realtimeInputConfig = { automaticActivityDetection: {
+      startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+      endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+      prefixPaddingMs: 300,
+      silenceDurationMs: 1000 } };
+  }
   return { setup };
 }
 
-async function startSession(noSearch) {
+let sessionLevel = 0;
+async function startSession(level) {
   const key = S.get('key');
   if (!key) { openSetup(); return; }
+  if (level == null) level = parseInt(S.get('compat') || '0', 10) || 0;
   setState('connecting');
   try { await ensureAudio(); }
   catch (e) { setState('error', 'אין גישה למיקרופון. אשר גישה למיקרופון ונסה שוב.'); return; }
 
-  const search = !noSearch && S.get('search') !== '0';
-  usingNoSearch = !!noSearch;
+  sessionLevel = level;
   setupDone = false; leftover = new Float32Array(0);
   userText = botText = ''; $('capUser').textContent = ''; $('capBot').textContent = '';
 
   const sock = new WebSocket(WS_URL + '?key=' + encodeURIComponent(key));
   ws = sock;
-  sock.onopen = () => sock.send(JSON.stringify(buildSetup(search)));
+  sock.onopen = () => sock.send(JSON.stringify(buildSetup(level)));
   sock.onmessage = async ev => {
     let txt = ev.data;
     if (typeof txt !== 'string') txt = await new Response(txt).text();
@@ -720,8 +736,8 @@ async function startSession(noSearch) {
     if (sock !== ws) return;
     ws = null;
     const wasSetup = setupDone;
-    if (!wasSetup && search && !triedNoSearch) {   // search tool not allowed? retry without it
-      triedNoSearch = true; teardown(true); startSession(true); return;
+    if (!wasSetup && level < 2 && !/api key|API_KEY|quota|RESOURCE_EXHAUSTED/i.test(ev.reason || '')) {
+      teardown(true); startSession(level + 1); return;   // an option wasn't accepted: retry with fewer
     }
     teardown(false);
     if (!wasSetup) setState('error', explain(ev));
@@ -732,7 +748,7 @@ async function startSession(noSearch) {
 function handle(m) {
   if (m.setupComplete) {
     setupDone = true;
-    if (usingNoSearch && S.get('search') !== '0') S.set('search', '0');
+    S.set('compat', String(sessionLevel));
     startMic();
     setState('listening');
     return;
@@ -759,18 +775,58 @@ function handle(m) {
   if (m.goAway) $('hint').textContent = 'הסשן עומד להסתיים. הקש שוב כדי להתחיל חדש.';
 }
 
+let zeroChunks = 0, muteTimer = null, recovering = false, lastChunkAt = 0, micWatch = null;
 function startMic() {
   srcNode = ctx.createMediaStreamSource(micStream);
   micNode = new AudioWorkletNode(ctx, 'jv-rec');
   muteNode = ctx.createGain(); muteNode.gain.value = 0;
+  zeroChunks = 0; lastChunkAt = Date.now();
   micNode.port.onmessage = e => {
+    lastChunkAt = Date.now();
+    // iOS sometimes keeps the mic "open" but delivers pure silence (all zeros): detect and reconnect.
+    let peak = 0; const c = e.data; for (let i = 0; i < c.length; i += 8) { const v = c[i] < 0 ? -c[i] : c[i]; if (v > peak) peak = v; }
+    zeroChunks = peak === 0 ? zeroChunks + 1 : 0;
+    if (zeroChunks * c.length / ctx.sampleRate > 2.5) { zeroChunks = 0; recoverMic(); return; }
     if (!ws || ws.readyState !== 1 || !setupDone) return;
-    const pcm = toPCM16(e.data, ctx.sampleRate);
+    const pcm = toPCM16(c, ctx.sampleRate);
     if (pcm.length) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } }));
   };
   srcNode.connect(inAnalyser);
   srcNode.connect(micNode);
   micNode.connect(muteNode); muteNode.connect(ctx.destination);
+  micStream.getAudioTracks().forEach(t => {
+    t.onended = () => recoverMic();
+    t.onmute = () => { clearTimeout(muteTimer); muteTimer = setTimeout(recoverMic, 1200); };
+    t.onunmute = () => clearTimeout(muteTimer);
+  });
+  // If audio stops flowing entirely (audio engine paused by iOS), resume it, then reconnect.
+  clearInterval(micWatch);
+  micWatch = setInterval(() => {
+    if (!setupDone) return;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (Date.now() - lastChunkAt > 2500) recoverMic();
+  }, 1000);
+}
+
+async function recoverMic() {
+  if (recovering || !setupDone) return;
+  recovering = true;
+  try {
+    try { if (micNode) { micNode.port.onmessage = null; micNode.disconnect(); } } catch (e) {}
+    try { if (srcNode) srcNode.disconnect(); } catch (e) {}
+    try { if (muteNode) muteNode.disconnect(); } catch (e) {}
+    micNode = srcNode = muteNode = null;
+    if (micStream) { micStream.getTracks().forEach(t => { t.onended = t.onmute = null; t.stop(); }); micStream = null; }
+    await ctx.resume().catch(() => {});
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    if (!setupDone) { micStream.getTracks().forEach(t => t.stop()); micStream = null; return; }
+    startMic();
+    $('hint').textContent = 'המיקרופון חובר מחדש ✓';
+    setTimeout(() => { if ($('hint').textContent.includes('חובר מחדש')) setState(state); }, 2500);
+  } catch (e) {
+    stopSession(); setState('error', 'המיקרופון נותק. הקש כדי להתחיל שוב.');
+  } finally { recovering = false; }
 }
 
 function toPCM16(chunk, inRate) {
@@ -826,6 +882,7 @@ function stopPlayback() {
 }
 
 function teardown(keepMic) {
+  clearInterval(micWatch); micWatch = null; clearTimeout(muteTimer);
   try { if (micNode) { micNode.port.onmessage = null; micNode.disconnect(); } } catch (e) {}
   try { if (srcNode) srcNode.disconnect(); } catch (e) {}
   try { if (muteNode) muteNode.disconnect(); } catch (e) {}
@@ -843,7 +900,7 @@ function stopSession() {
 
 $('main').addEventListener('click', e => {
   if (e.target.closest('#gear')) return;
-  if (state === 'idle' || state === 'error') { triedNoSearch = false; startSession(false); }
+  if (state === 'idle' || state === 'error') startSession();
   else stopSession();
 });
 
@@ -865,6 +922,9 @@ function draw(now) {
   const W = cv.width, c = W / 2, t = now / 1000;
   let target = state === 'speaking' ? level(outAnalyser) * 4 : state === 'listening' ? level(inAnalyser) * 5 : 0;
   target = Math.min(1, target); lvl += (target - lvl) * 0.22;
+  const live = state === 'listening' || state === 'speaking';
+  $('micMeter').classList.toggle('hidden', !live);
+  if (live) $('micFill').style.width = Math.min(100, Math.round(level(inAnalyser) * 600)) + '%';
 
   g.clearRect(0, 0, W, W);
   const breathe = (state === 'idle' || state === 'connecting') ? Math.sin(t * 1.6) * 0.03 : 0;
