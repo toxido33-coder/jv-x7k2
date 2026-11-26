@@ -32,6 +32,15 @@
     max-height: 26vh; overflow: hidden; text-align: center; font-size: 15px; line-height: 1.45; }
   #capUser { color: #6fa9b5; margin-bottom: 6px; }
   #capBot { color: #e6fbff; }
+  #evCard { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 5;
+    background: #0b1a1f; border: 1px solid #1d5f6d; border-radius: 16px; padding: 16px; box-shadow: 0 0 30px rgba(34,211,238,.25); }
+  #evCard .evTitle { font-size: 17px; font-weight: 600; color: #fff; margin-bottom: 4px; }
+  #evCard .evWhen { font-size: 14px; color: #9fdbe8; margin-bottom: 12px; }
+  #evCard .evBtns { display: flex; gap: 8px; flex-wrap: wrap; }
+  #evCard a, #evCard button { flex: 1 1 auto; text-align: center; padding: 12px 10px; border-radius: 12px; font-size: 15px;
+    text-decoration: none; font-family: inherit; border: 0; }
+  #evCard .p { background: #22d3ee; color: #00262e; font-weight: 600; }
+  #evCard .s { background: transparent; color: #7fe9ff; border: 1px solid #1d4a55; }
 
   /* Forms */
   #setup { overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -114,6 +123,15 @@
   <div id="status">הקש כדי לדבר</div>
   <div id="hint"></div>
   <div id="captions"><div id="capUser"></div><div id="capBot"></div></div>
+  <div id="evCard" class="hidden">
+    <div class="evTitle" id="evTitle"></div>
+    <div class="evWhen" id="evWhen"></div>
+    <div class="evBtns">
+      <a id="evIcs" class="p" href="#">יומן האייפון</a>
+      <a id="evGoogle" class="s" href="#" target="_blank" rel="noopener">Google Calendar</a>
+      <button id="evClose" class="s">סגור</button>
+    </div>
+  </div>
 </section>
 
 <script>
@@ -254,6 +272,93 @@ async function ensureAudio() {
   }
 }
 
+/* ---------- Calendar & reminders tool ---------- */
+const TOOLS_DECL = {
+  functionDeclarations: [{
+    name: 'add_calendar_event',
+    description: 'Prepare a calendar event or a reminder for the user. Use for meetings, tasks with a time, and any "remind me" request (a reminder = an event with an alert). The user confirms it with one tap on screen.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Short event title, in the user\'s language' },
+        start: { type: 'STRING', description: 'Local start date-time, format YYYY-MM-DDTHH:MM (24h), e.g. 2026-11-27T10:00' },
+        duration_minutes: { type: 'INTEGER', description: 'Length in minutes. Default 30. Use 15 for a simple reminder.' },
+        alert_minutes_before: { type: 'INTEGER', description: 'Minutes before start to alert. 0 = at start time. Default 15; for a "remind me at X" request use 0.' },
+        notes: { type: 'STRING', description: 'Optional details' }
+      },
+      required: ['title', 'start']
+    }
+  }]
+};
+
+function toolContext() {
+  const now = new Date();
+  const local = now.toLocaleString('he-IL', { weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const iso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  return `\n\nהזמן עכשיו אצל המשתמש: ${local} (${iso}).
+יש לך כלי add_calendar_event. כשמבקשים לקבוע פגישה, משימה עם שעה או "תזכיר לי", קרא לו עם תאריך ושעה מקומיים מדויקים (חשב "מחר", "ביום ראשון" וכו' לפי הזמן הנוכחי).
+אחרי הקריאה אמור בקצרה מה הכנת, ושצריך ללחוץ על הכפתור במסך כדי לשמור ביומן. אם חסרה שעה, שאל קודם.`;
+}
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function utcStamp(d) {
+  return d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + 'T' +
+    pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + '00Z';
+}
+function icsEscape(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1'); }
+
+function prepareEvent(args) {
+  const title = String(args.title || 'תזכורת').slice(0, 200);
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(String(args.start || ''));
+  if (!m) return { ok: false, error: 'start must be YYYY-MM-DDTHH:MM' };
+  const start = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  if (isNaN(start)) return { ok: false, error: 'invalid date' };
+  const dur = Math.max(5, Math.min(24 * 60, parseInt(args.duration_minutes, 10) || 30));
+  const alertRaw = parseInt(args.alert_minutes_before, 10);
+  const alertMin = isNaN(alertRaw) ? 15 : Math.max(0, Math.min(7 * 24 * 60, alertRaw));
+  const end = new Date(start.getTime() + dur * 60000);
+  const notes = String(args.notes || '').slice(0, 1000);
+
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Jarvis//HE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    'UID:' + Date.now() + '-' + Math.random().toString(36).slice(2) + '@jarvis',
+    'DTSTAMP:' + utcStamp(new Date()),
+    'DTSTART:' + utcStamp(start), 'DTEND:' + utcStamp(end),
+    'SUMMARY:' + icsEscape(title),
+    notes ? 'DESCRIPTION:' + icsEscape(notes) : null,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEscape(title), 'TRIGGER:-PT' + alertMin + 'M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'
+  ].filter(Boolean).join('\r\n');
+
+  $('evIcs').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+  $('evIcs').setAttribute('download', 'jarvis-event.ics');
+  $('evGoogle').href = 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+    '&text=' + encodeURIComponent(title) +
+    '&dates=' + utcStamp(start) + '/' + utcStamp(end) +
+    (notes ? '&details=' + encodeURIComponent(notes) : '');
+  $('evTitle').textContent = title;
+  $('evWhen').textContent = start.toLocaleString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) +
+    ' · התראה ' + (alertMin ? alertMin + ' דק\' לפני' : 'בזמן');
+  $('evCard').classList.remove('hidden');
+  return { ok: true, status: 'Shown to the user. They must tap a button on screen to save it to their calendar.' };
+}
+
+$('evCard').addEventListener('click', e => e.stopPropagation());
+$('evClose').onclick = () => $('evCard').classList.add('hidden');
+$('evIcs').addEventListener('click', () => setTimeout(() => $('evCard').classList.add('hidden'), 500));
+$('evGoogle').addEventListener('click', () => setTimeout(() => $('evCard').classList.add('hidden'), 500));
+
+function handleToolCall(tc) {
+  const responses = (tc.functionCalls || []).map(fc => {
+    let result;
+    try { result = fc.name === 'add_calendar_event' ? prepareEvent(fc.args || {}) : { ok: false, error: 'unknown tool' }; }
+    catch (e) { result = { ok: false, error: String(e) }; }
+    return { id: fc.id, name: fc.name, response: result };
+  });
+  if (ws && ws.readyState === 1 && responses.length) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+}
+
 function buildSetup(search) {
   const setup = {
     model: 'models/' + MODEL,
@@ -261,11 +366,12 @@ function buildSetup(search) {
       responseModalities: ['AUDIO'],
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.get('voice') || 'Charon' } } }
     },
-    systemInstruction: { parts: [{ text: S.get('prompt') || DEFAULT_PROMPT }] },
+    systemInstruction: { parts: [{ text: (S.get('prompt') || DEFAULT_PROMPT) + toolContext() }] },
     inputAudioTranscription: {},
-    outputAudioTranscription: {}
+    outputAudioTranscription: {},
+    tools: [TOOLS_DECL]
   };
-  if (search) setup.tools = [{ googleSearch: {} }];
+  if (search) setup.tools.push({ googleSearch: {} });
   return { setup };
 }
 
@@ -329,6 +435,7 @@ function handle(m) {
     }
     if (sc.turnComplete) turnDone = true;
   }
+  if (m.toolCall) handleToolCall(m.toolCall);
   if (m.goAway) $('hint').textContent = 'הסשן עומד להסתיים. הקש שוב כדי להתחיל חדש.';
 }
 
