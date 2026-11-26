@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>Jarvis</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: #e6fbff;
+    font-family: -apple-system, "SF Pro Text", "Segoe UI", Arial, sans-serif; overscroll-behavior: none; }
+  .hidden { display: none !important; }
+  .screen { position: fixed; inset: 0; padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 16px); }
+
+  /* Main */
+  #main { display: flex; flex-direction: column; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; }
+  #nameTag { position: absolute; top: calc(env(safe-area-inset-top) + 22px); left: 0; right: 0; text-align: center;
+    letter-spacing: .5em; font-size: 14px; color: #7fe9ff; opacity: .8; direction: ltr; }
+  #gear { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: 14px; background: none; border: 0;
+    color: #7fe9ff; font-size: 26px; padding: 8px; opacity: .7; }
+  #orb { width: min(88vw, 460px); aspect-ratio: 1; }
+  #status { margin-top: 6px; font-size: 17px; color: #bff4ff; min-height: 24px; text-align: center; }
+  #hint { margin-top: 4px; font-size: 13px; color: #5aa9b8; min-height: 18px; }
+  #captions { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 18px); left: 20px; right: 20px;
+    max-height: 26vh; overflow: hidden; text-align: center; font-size: 15px; line-height: 1.45; }
+  #capUser { color: #6fa9b5; margin-bottom: 6px; }
+  #capBot { color: #e6fbff; }
+
+  /* Forms */
+  #setup { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  h1 { font-weight: 600; font-size: 24px; color: #7fe9ff; margin: 8px 0 18px; }
+  label { display: block; margin-bottom: 14px; font-size: 14px; color: #9fdbe8; }
+  label.row { display: flex; align-items: center; gap: 10px; }
+  input[type=text], input[type=password], input:not([type]), select, textarea {
+    display: block; width: 100%; margin-top: 6px; padding: 12px; font-size: 16px; color: #fff;
+    background: #0b1a1f; border: 1px solid #1d4a55; border-radius: 12px; font-family: inherit; }
+  textarea { resize: vertical; line-height: 1.4; }
+  input[type=checkbox] { width: 22px; height: 22px; accent-color: #22d3ee; }
+  .hint { font-size: 12px; color: #5aa9b8; margin: -8px 0 14px; line-height: 1.4; }
+  button.btn { display: block; width: 100%; padding: 14px; margin-top: 10px; font-size: 17px; border-radius: 12px;
+    border: 0; background: #22d3ee; color: #00262e; font-weight: 600; font-family: inherit; }
+  button.ghost { background: transparent; color: #7fe9ff; border: 1px solid #1d4a55; }
+  button.danger { background: transparent; color: #ff7b7b; border: 1px solid #5a2323; margin-top: 26px; }
+  .err { color: #ff8a8a; font-size: 14px; min-height: 20px; }
+
+  #lock { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  #lock input { max-width: 220px; text-align: center; letter-spacing: .4em; font-size: 22px; }
+  #lock button { max-width: 220px; }
+  #lock .t { font-size: 15px; letter-spacing: .4em; color: #7fe9ff; margin-bottom: 18px; direction: ltr; }
+</style>
+</head>
+<body data-state="idle">
+
+<section id="lock" class="screen hidden">
+  <div class="t">LOCKED</div>
+  <input id="pinIn" type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="קוד">
+  <button id="pinBtn" class="btn">פתח</button>
+  <p id="pinErr" class="err"></p>
+</section>
+
+<section id="setup" class="screen hidden">
+  <h1>הגדרות</h1>
+  <label>מפתח Gemini API
+    <input id="kKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza...">
+  </label>
+  <p class="hint">נשמר רק על המכשיר הזה, לא בקוד ולא בשום שרת שלך. משיגים חינם ב-aistudio.google.com ← Get API key.</p>
+
+  <label>שם העוזר
+    <input id="kName" type="text" autocomplete="off">
+  </label>
+
+  <label>קול
+    <select id="kVoice">
+      <option value="Charon">Charon (גברי, עמוק)</option>
+      <option value="Fenrir">Fenrir (גברי, נמרץ)</option>
+      <option value="Orus">Orus (גברי, יציב)</option>
+      <option value="Puck">Puck (גברי, קליל)</option>
+      <option value="Kore">Kore (נשי, ברור)</option>
+      <option value="Aoede">Aoede (נשי, רך)</option>
+      <option value="Leda">Leda (נשי, צעיר)</option>
+      <option value="Zephyr">Zephyr (נשי, בהיר)</option>
+    </select>
+  </label>
+
+  <label>אישיות והוראות
+    <textarea id="kPrompt" rows="8"></textarea>
+  </label>
+
+  <label class="row"><input type="checkbox" id="kSearch"> חיפוש בגוגל למידע עדכני (מזג אוויר, חדשות וכו')</label>
+
+  <label>קוד נעילה (לא חובה, 4 עד 8 ספרות)
+    <input id="kPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="ריק = בלי שינוי">
+  </label>
+  <p id="pinState" class="hint"></p>
+
+  <p id="setupErr" class="err"></p>
+  <button id="saveBtn" class="btn">שמור</button>
+  <button id="cancelBtn" class="btn ghost">חזרה</button>
+  <button id="rmPinBtn" class="btn ghost">הסר קוד נעילה</button>
+  <button id="wipeBtn" class="btn danger">מחק הכל מהמכשיר</button>
+</section>
+
+<section id="main" class="screen hidden">
+  <button id="gear" aria-label="הגדרות">⚙︎</button>
+  <div id="nameTag">JARVIS</div>
+  <canvas id="orb"></canvas>
+  <div id="status">הקש כדי לדבר</div>
+  <div id="hint"></div>
+  <div id="captions"><div id="capUser"></div><div id="capBot"></div></div>
+</section>
+
+<script>
+(() => {
+'use strict';
+
+const MODEL = 'gemini-3.8-live';
+const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+const DEFAULT_PROMPT =
+`קוראים לך ג'רוויס. אתה העוזר האישי הקולי שלי, בסגנון ג'רוויס מאיירון מן: חד, רגוע, נאמן, עם הומור יבש של בטלר בריטי.
+דבר תמיד בעברית טבעית, אלא אם אני מדבר בשפה אחרת.
+אני עובד בשיווק בחברת קוסמטיקה. עזור לי עם רעיונות לתוכן ולרשתות חברתיות, כתיבת קופי וכותרות, קמפיינים, תכנון לוח זמנים וסדרי עדיפויות.
+זו שיחה קולית: ענה בקצרה, משפט עד שלושה, אלא אם ביקשתי פירוט. בלי רשימות ארוכות ובלי סימנים.
+אם אתה לא יודע משהו, תגיד את זה ביושר.`;
+
+const $ = id => document.getElementById(id);
+const S = {
+  get: k => { try { return localStorage.getItem('jv_' + k); } catch (e) { return null; } },
+  set: (k, v) => { try { localStorage.setItem('jv_' + k, v); } catch (e) {} },
+  del: k => { try { localStorage.removeItem('jv_' + k); } catch (e) {} },
+  wipe: () => { try { Object.keys(localStorage).filter(k => k.startsWith('jv_')).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
+};
+
+/* ---------- Screens, lock, settings ---------- */
+let unlocked = false;
+function show(id) { ['lock', 'setup', 'main'].forEach(s => $(s).classList.toggle('hidden', s !== id)); }
+
+async function sha(t) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('jarvis:' + t));
+  return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function route() {
+  if (S.get('pin') && !unlocked) { show('lock'); setTimeout(() => $('pinIn').focus(), 50); return; }
+  if (!S.get('key')) { openSetup(); return; }
+  $('nameTag').textContent = (S.get('name') || 'Jarvis').toUpperCase();
+  show('main');
+  if (state !== 'error') setState('idle');
+}
+
+$('pinBtn').onclick = async () => {
+  const h = await sha($('pinIn').value.trim());
+  $('pinIn').value = '';
+  if (h === S.get('pin')) { unlocked = true; $('pinErr').textContent = ''; route(); }
+  else $('pinErr').textContent = 'קוד שגוי';
+};
+$('pinIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('pinBtn').click(); });
+
+function openSetup() {
+  stopSession();
+  $('kKey').value = S.get('key') || '';
+  $('kName').value = S.get('name') || 'Jarvis';
+  $('kVoice').value = S.get('voice') || 'Charon';
+  $('kPrompt').value = S.get('prompt') || DEFAULT_PROMPT;
+  $('kSearch').checked = S.get('search') !== '0';
+  $('kPin').value = '';
+  $('pinState').textContent = S.get('pin') ? 'קוד נעילה פעיל. השאר ריק כדי לא לשנות אותו.' : '';
+  $('rmPinBtn').classList.toggle('hidden', !S.get('pin'));
+  $('cancelBtn').classList.toggle('hidden', !S.get('key'));
+  $('setupErr').textContent = '';
+  show('setup');
+}
+
+$('saveBtn').onclick = async () => {
+  const key = $('kKey').value.trim();
+  const pin = $('kPin').value.trim();
+  if (!key) { $('setupErr').textContent = 'צריך להזין מפתח API'; return; }
+  if (pin && !/^\d{4,8}$/.test(pin)) { $('setupErr').textContent = 'קוד נעילה: 4 עד 8 ספרות'; return; }
+  S.set('key', key);
+  S.set('name', $('kName').value.trim() || 'Jarvis');
+  S.set('voice', $('kVoice').value);
+  S.set('prompt', $('kPrompt').value.trim() || DEFAULT_PROMPT);
+  S.set('search', $('kSearch').checked ? '1' : '0');
+  if (pin) { S.set('pin', await sha(pin)); unlocked = true; }
+  state = 'idle';
+  route();
+};
+$('cancelBtn').onclick = route;
+$('rmPinBtn').onclick = () => { S.del('pin'); openSetup(); };
+$('wipeBtn').onclick = () => {
+  if (confirm('למחוק את המפתח ואת כל ההגדרות מהמכשיר?')) { S.wipe(); unlocked = false; openSetup(); }
+};
+$('gear').onclick = e => { e.stopPropagation(); openSetup(); };
+
+// Privacy: close the mic when leaving the app; re-lock after a minute away.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); stopSession(); }
+  else if (S.get('pin') && Date.now() - hiddenAt > 60000) { unlocked = false; route(); }
+});
+
+/* ---------- Audio + Gemini Live session ---------- */
+const WORKLET = `class R extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0;}
+process(i){const c=i[0]&&i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===this.b.length){this.port.postMessage(this.b.slice(0));this.n=0;}}}return true;}}
+registerProcessor('jv-rec',R);`;
+
+let ws = null, ctx = null, micStream = null, micNode = null, srcNode = null, muteNode = null;
+let inAnalyser = null, outAnalyser = null, workletReady = false;
+let state = 'idle', setupDone = false, usingNoSearch = false, triedNoSearch = false;
+let nextTime = 0; const playing = new Set();
+let leftover = new Float32Array(0);
+let userText = '', botText = '', turnDone = false;
+
+function setState(s, msg) {
+  state = s;
+  const labels = { idle: 'הקש כדי לדבר', connecting: 'מתחבר…', listening: 'מקשיב…', speaking: 'מדבר…', error: 'שגיאה' };
+  $('status').textContent = msg || labels[s];
+  $('hint').textContent = (s === 'listening' || s === 'speaking') ? 'הקש כדי לסיים' : '';
+  document.body.dataset.state = s;
+}
+
+function explain(ev) {
+  const r = (ev && ev.reason) || '';
+  if (/api key|API_KEY|permission|PERMISSION_DENIED/i.test(r)) return 'המפתח לא תקין. בדוק אותו בהגדרות.';
+  if (/quota|RESOURCE_EXHAUSTED|rate/i.test(r)) return 'נגמרה המכסה החינמית לעכשיו. נסה שוב מאוחר יותר.';
+  if (/not found|model/i.test(r)) return 'המודל לא זמין: ' + r;
+  return 'לא הצלחתי להתחבר' + (r ? ': ' + r : '. בדוק אינטרנט ונסה שוב.');
+}
+
+async function ensureAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    outAnalyser = ctx.createAnalyser(); outAnalyser.fftSize = 512; outAnalyser.connect(ctx.destination);
+    inAnalyser = ctx.createAnalyser(); inAnalyser.fftSize = 512;
+  }
+  const resumeP = ctx.resume(); // called inside the tap, before any other await
+  if (!workletReady) {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    workletReady = true;
+  }
+  await resumeP;
+  if (!micStream) {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+    });
+  }
+}
+
+function buildSetup(search) {
+  const setup = {
+    model: 'models/' + MODEL,
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.get('voice') || 'Charon' } } }
+    },
+    systemInstruction: { parts: [{ text: S.get('prompt') || DEFAULT_PROMPT }] },
+    inputAudioTranscription: {},
+    outputAudioTranscription: {}
+  };
+  if (search) setup.tools = [{ googleSearch: {} }];
+  return { setup };
+}
+
+async function startSession(noSearch) {
+  const key = S.get('key');
+  if (!key) { openSetup(); return; }
+  setState('connecting');
+  try { await ensureAudio(); }
+  catch (e) { setState('error', 'אין גישה למיקרופון. אשר גישה למיקרופון ונסה שוב.'); return; }
+
+  const search = !noSearch && S.get('search') !== '0';
+  usingNoSearch = !!noSearch;
+  setupDone = false; leftover = new Float32Array(0);
+  userText = botText = ''; $('capUser').textContent = ''; $('capBot').textContent = '';
+
+  const sock = new WebSocket(WS_URL + '?key=' + encodeURIComponent(key));
+  ws = sock;
+  sock.onopen = () => sock.send(JSON.stringify(buildSetup(search)));
+  sock.onmessage = async ev => {
+    let txt = ev.data;
+    if (typeof txt !== 'string') txt = await new Response(txt).text();
+    let m; try { m = JSON.parse(txt); } catch (e) { return; }
+    if (sock === ws) handle(m);
+  };
+  sock.onclose = ev => {
+    if (sock !== ws) return;
+    ws = null;
+    const wasSetup = setupDone;
+    if (!wasSetup && search && !triedNoSearch) {   // search tool not allowed? retry without it
+      triedNoSearch = true; teardown(true); startSession(true); return;
+    }
+    teardown(false);
+    if (!wasSetup) setState('error', explain(ev));
+    else setState('idle', ev.code === 1000 ? null : 'השיחה נסגרה. הקש כדי להתחיל שוב.');
+  };
+}
+
+function handle(m) {
+  if (m.setupComplete) {
+    setupDone = true;
+    if (usingNoSearch && S.get('search') !== '0') S.set('search', '0');
+    startMic();
+    setState('listening');
+    return;
+  }
+  const sc = m.serverContent;
+  if (sc) {
+    if (sc.interrupted) stopPlayback();
+    if (sc.inputTranscription && sc.inputTranscription.text) {
+      if (turnDone) { userText = ''; botText = ''; turnDone = false; $('capBot').textContent = ''; }
+      userText += sc.inputTranscription.text; $('capUser').textContent = userText;
+    }
+    if (sc.modelTurn && sc.modelTurn.parts) {
+      for (const p of sc.modelTurn.parts) {
+        if (p.inlineData && p.inlineData.data && /^audio/.test(p.inlineData.mimeType || 'audio')) playPCM(p.inlineData.data);
+      }
+    }
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      if (turnDone) { userText = ''; botText = ''; turnDone = false; $('capUser').textContent = ''; }
+      botText += sc.outputTranscription.text; $('capBot').textContent = botText;
+    }
+    if (sc.turnComplete) turnDone = true;
+  }
+  if (m.goAway) $('hint').textContent = 'הסשן עומד להסתיים. הקש שוב כדי להתחיל חדש.';
+}
+
+function startMic() {
+  srcNode = ctx.createMediaStreamSource(micStream);
+  micNode = new AudioWorkletNode(ctx, 'jv-rec');
+  muteNode = ctx.createGain(); muteNode.gain.value = 0;
+  micNode.port.onmessage = e => {
+    if (!ws || ws.readyState !== 1 || !setupDone) return;
+    const pcm = toPCM16(e.data, ctx.sampleRate);
+    if (pcm.length) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } }));
+  };
+  srcNode.connect(inAnalyser);
+  srcNode.connect(micNode);
+  micNode.connect(muteNode); muteNode.connect(ctx.destination);
+}
+
+function toPCM16(chunk, inRate) {
+  const ratio = inRate / 16000;
+  const data = new Float32Array(leftover.length + chunk.length);
+  data.set(leftover); data.set(chunk, leftover.length);
+  const outLen = Math.floor(data.length / ratio);
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const a = Math.floor(i * ratio), b = Math.min(Math.floor((i + 1) * ratio), data.length);
+    let s = 0; for (let j = a; j < b; j++) s += data[j];
+    const v = Math.max(-1, Math.min(1, s / Math.max(1, b - a)));
+    out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  leftover = data.slice(Math.floor(outLen * ratio));
+  return out;
+}
+
+function b64(buf) {
+  const b = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function playPCM(data) {
+  const bin = atob(data);
+  const n = bin.length >> 1;
+  const f = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+    if (v >= 0x8000) v -= 0x10000;
+    f[i] = v / 32768;
+  }
+  if (!n) return;
+  const buf = ctx.createBuffer(1, n, 24000);
+  buf.getChannelData(0).set(f);
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(outAnalyser);
+  const t = Math.max(ctx.currentTime + 0.04, nextTime);
+  src.start(t); nextTime = t + buf.duration;
+  playing.add(src);
+  if (state === 'listening') setState('speaking');
+  src.onended = () => {
+    playing.delete(src);
+    if (!playing.size && state === 'speaking') setState('listening');
+  };
+}
+
+function stopPlayback() {
+  playing.forEach(s => { try { s.onended = null; s.stop(); } catch (e) {} });
+  playing.clear(); nextTime = 0;
+  if (state === 'speaking') setState('listening');
+}
+
+function teardown(keepMic) {
+  try { if (micNode) { micNode.port.onmessage = null; micNode.disconnect(); } } catch (e) {}
+  try { if (srcNode) srcNode.disconnect(); } catch (e) {}
+  try { if (muteNode) muteNode.disconnect(); } catch (e) {}
+  micNode = srcNode = muteNode = null;
+  if (!keepMic && micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  stopPlayback();
+  setupDone = false;
+}
+
+function stopSession() {
+  if (ws) { const w = ws; ws = null; try { w.close(1000); } catch (e) {} }
+  teardown(false);
+  if (state !== 'error') setState('idle');
+}
+
+$('main').addEventListener('click', e => {
+  if (e.target.closest('#gear')) return;
+  if (state === 'idle' || state === 'error') { triedNoSearch = false; startSession(false); }
+  else stopSession();
+});
+
+/* ---------- Orb ---------- */
+const cv = $('orb'), g = cv.getContext('2d');
+const tmp = new Uint8Array(256);
+let lvl = 0;
+function level(an) {
+  if (!an) return 0;
+  an.getByteTimeDomainData(tmp);
+  let s = 0; for (let i = 0; i < tmp.length; i++) { const v = (tmp[i] - 128) / 128; s += v * v; }
+  return Math.sqrt(s / tmp.length);
+}
+function draw(now) {
+  requestAnimationFrame(draw);
+  if ($('main').classList.contains('hidden')) return;
+  const d = window.devicePixelRatio || 1, want = Math.round(cv.clientWidth * d);
+  if (cv.width !== want) { cv.width = want; cv.height = want; }
+  const W = cv.width, c = W / 2, t = now / 1000;
+  let target = state === 'speaking' ? level(outAnalyser) * 4 : state === 'listening' ? level(inAnalyser) * 5 : 0;
+  target = Math.min(1, target); lvl += (target - lvl) * 0.22;
+
+  g.clearRect(0, 0, W, W);
+  const breathe = (state === 'idle' || state === 'connecting') ? Math.sin(t * 1.6) * 0.03 : 0;
+  const base = W * 0.2 * (1 + lvl * 0.38 + breathe);
+  const hue = state === 'error' ? 2 : state === 'speaking' ? 192 : 178;
+  const sat = state === 'idle' ? 70 : 100;
+
+  const glow = g.createRadialGradient(c, c, base * 0.2, c, c, base * 2.3);
+  glow.addColorStop(0, `hsla(${hue},${sat}%,70%,${0.5 + lvl * 0.4})`);
+  glow.addColorStop(0.45, `hsla(${hue},${sat}%,50%,${0.16 + lvl * 0.22})`);
+  glow.addColorStop(1, `hsla(${hue},${sat}%,40%,0)`);
+  g.fillStyle = glow; g.beginPath(); g.arc(c, c, base * 2.3, 0, Math.PI * 2); g.fill();
+
+  const core = g.createRadialGradient(c - base * 0.3, c - base * 0.3, base * 0.1, c, c, base);
+  core.addColorStop(0, `hsla(${hue},100%,94%,1)`);
+  core.addColorStop(1, `hsla(${hue},${sat}%,42%,0.92)`);
+  g.fillStyle = core; g.beginPath(); g.arc(c, c, base, 0, Math.PI * 2); g.fill();
+
+  g.lineWidth = W * 0.006; g.lineCap = 'round';
+  for (let r = 0; r < 3; r++) {
+    const rad = base * (1.38 + r * 0.3) + lvl * W * 0.025 * (r + 1);
+    const sp = (r % 2 ? -1 : 1) * (0.35 + r * 0.22) * (state === 'connecting' ? 4 : 1);
+    g.strokeStyle = `hsla(${hue},100%,66%,${0.6 - r * 0.15})`;
+    for (let k = 0; k < 3; k++) {
+      const a = t * sp + k * Math.PI * 2 / 3;
+      g.beginPath(); g.arc(c, c, rad, a, a + Math.PI * (0.38 + lvl * 0.2)); g.stroke();
+    }
+  }
+}
+requestAnimationFrame(draw);
+
+route();
+})();
+</script>
+</body>
+</html>
