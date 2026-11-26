@@ -279,25 +279,44 @@ function explain(ev) {
   return 'לא הצלחתי להתחבר' + (r ? ': ' + r : '. בדוק אינטרנט ונסה שוב.');
 }
 
+const MIC_OPTS = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } };
+let ctxRate = 0;
+function createCtx(rate) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  try { ctx = rate ? new AC({ sampleRate: rate }) : new AC(); } catch (e) { ctx = new AC(); }
+  ctxRate = ctx.sampleRate;
+  outAnalyser = ctx.createAnalyser(); outAnalyser.fftSize = 512; outAnalyser.connect(ctx.destination);
+  inAnalyser = ctx.createAnalyser(); inAnalyser.fftSize = 512;
+  workletReady = false;
+}
+
+// Returns true when audio is fully running. On iOS the audio engine may only start on a tap,
+// so if it's still paused we ask for one more tap (the mic is already open by then).
 async function ensureAudio() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
-  if (!ctx) {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    outAnalyser = ctx.createAnalyser(); outAnalyser.fftSize = 512; outAnalyser.connect(ctx.destination);
-    inAnalyser = ctx.createAnalyser(); inAnalyser.fftSize = 512;
-  }
-  const resumeP = ctx.resume(); // called inside the tap, before any other await
-  if (!workletReady) {
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-    await ctx.audioWorklet.addModule(url);
-    workletReady = true;
+  if (!ctx) createCtx();
+  let resumeP = ctx.resume().catch(() => {}); // inside the tap, before any await
+
+  if (!micStream) micStream = await navigator.mediaDevices.getUserMedia(MIC_OPTS);
+
+  // iOS bug: if the audio engine runs at a different rate than the mic, the mic comes through silent.
+  const tr = micStream.getAudioTracks()[0];
+  const micRate = tr && tr.getSettings ? tr.getSettings().sampleRate : 0;
+  if (micRate && micRate !== ctx.sampleRate) {
+    try { await ctx.close(); } catch (e) {}
+    createCtx(micRate);
+    resumeP = ctx.resume().catch(() => {});
   }
   await resumeP;
-  if (!micStream) {
-    micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
-    });
+
+  if (!workletReady && ctx.audioWorklet) {
+    try {
+      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      workletReady = true;
+    } catch (e) { workletReady = false; }
   }
+  return ctx.state === 'running';
 }
 
 /* ---------- Notebook data (stored only on this device) ---------- */
@@ -716,8 +735,11 @@ async function startSession(level) {
   if (!key) { openSetup(); return; }
   if (level == null) level = parseInt(S.get('compat') || '0', 10) || 0;
   setState('connecting');
-  try { await ensureAudio(); }
+  let running;
+  try { running = await ensureAudio(); }
   catch (e) { setState('error', 'אין גישה למיקרופון. אשר גישה למיקרופון ונסה שוב.'); return; }
+  if (!running) { setState('idle', 'עוד הקשה אחת כדי להתחיל'); return; }
+  recoverCount = 0;
 
   sessionLevel = level;
   setupDone = false; leftover = new Float32Array(0);
@@ -775,53 +797,72 @@ function handle(m) {
   if (m.goAway) $('hint').textContent = 'הסשן עומד להסתיים. הקש שוב כדי להתחיל חדש.';
 }
 
-let zeroChunks = 0, muteTimer = null, recovering = false, lastChunkAt = 0, micWatch = null;
-function startMic() {
+let muteTimer = null, recovering = false, lastChunkAt = 0, micWatch = null, recoverCount = 0, spNode = null, usingSP = false;
+
+function onMicChunk(c) {
+  lastChunkAt = Date.now();
+  if (!ws || ws.readyState !== 1 || !setupDone) return;
+  const pcm = toPCM16(c, ctx.sampleRate);
+  if (pcm.length) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } }));
+}
+
+function startMic(forceSP) {
   srcNode = ctx.createMediaStreamSource(micStream);
-  micNode = new AudioWorkletNode(ctx, 'jv-rec');
   muteNode = ctx.createGain(); muteNode.gain.value = 0;
-  zeroChunks = 0; lastChunkAt = Date.now();
-  micNode.port.onmessage = e => {
-    lastChunkAt = Date.now();
-    // iOS sometimes keeps the mic "open" but delivers pure silence (all zeros): detect and reconnect.
-    let peak = 0; const c = e.data; for (let i = 0; i < c.length; i += 8) { const v = c[i] < 0 ? -c[i] : c[i]; if (v > peak) peak = v; }
-    zeroChunks = peak === 0 ? zeroChunks + 1 : 0;
-    if (zeroChunks * c.length / ctx.sampleRate > 2.5) { zeroChunks = 0; recoverMic(); return; }
-    if (!ws || ws.readyState !== 1 || !setupDone) return;
-    const pcm = toPCM16(c, ctx.sampleRate);
-    if (pcm.length) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(pcm.buffer), mimeType: 'audio/pcm;rate=16000' } } }));
-  };
   srcNode.connect(inAnalyser);
-  srcNode.connect(micNode);
-  micNode.connect(muteNode); muteNode.connect(ctx.destination);
+  usingSP = forceSP || !workletReady;
+  if (!usingSP) {
+    micNode = new AudioWorkletNode(ctx, 'jv-rec');
+    micNode.port.onmessage = e => onMicChunk(e.data);
+    srcNode.connect(micNode); micNode.connect(muteNode);
+  } else {
+    // Older, very reliable capture path on iOS.
+    spNode = ctx.createScriptProcessor(4096, 1, 1);
+    spNode.onaudioprocess = e => onMicChunk(new Float32Array(e.inputBuffer.getChannelData(0)));
+    srcNode.connect(spNode); spNode.connect(muteNode);
+  }
+  muteNode.connect(ctx.destination);
+  lastChunkAt = Date.now();
   micStream.getAudioTracks().forEach(t => {
-    t.onended = () => recoverMic();
-    t.onmute = () => { clearTimeout(muteTimer); muteTimer = setTimeout(recoverMic, 1200); };
+    t.onended = () => recoverMic(false);
+    t.onmute = () => { clearTimeout(muteTimer); muteTimer = setTimeout(() => recoverMic(false), 1500); };
     t.onunmute = () => clearTimeout(muteTimer);
   });
-  // If audio stops flowing entirely (audio engine paused by iOS), resume it, then reconnect.
   clearInterval(micWatch);
   micWatch = setInterval(() => {
-    if (!setupDone) return;
+    if (!setupDone || recovering) return;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
-    if (Date.now() - lastChunkAt > 2500) recoverMic();
+    if (Date.now() - lastChunkAt > 2000) {
+      // No audio arriving at all: first switch to the backup capture path, then reconnect the mic.
+      recoverMic(!usingSP);
+    }
   }, 1000);
 }
 
-async function recoverMic() {
+function disconnectMic() {
+  try { if (micNode) { micNode.port.onmessage = null; micNode.disconnect(); } } catch (e) {}
+  try { if (spNode) { spNode.onaudioprocess = null; spNode.disconnect(); } } catch (e) {}
+  try { if (srcNode) srcNode.disconnect(); } catch (e) {}
+  try { if (muteNode) muteNode.disconnect(); } catch (e) {}
+  micNode = spNode = srcNode = muteNode = null;
+}
+
+async function recoverMic(switchOnly) {
   if (recovering || !setupDone) return;
   recovering = true;
   try {
-    try { if (micNode) { micNode.port.onmessage = null; micNode.disconnect(); } } catch (e) {}
-    try { if (srcNode) srcNode.disconnect(); } catch (e) {}
-    try { if (muteNode) muteNode.disconnect(); } catch (e) {}
-    micNode = srcNode = muteNode = null;
+    if (switchOnly) { disconnectMic(); startMic(true); return; }
+    if (++recoverCount > 2) {
+      stopSession();
+      setState('error', 'המיקרופון לא מעביר קול. סגור את ג׳רוויס לגמרי ופתח מחדש.');
+      return;
+    }
+    disconnectMic();
     if (micStream) { micStream.getTracks().forEach(t => { t.onended = t.onmute = null; t.stop(); }); micStream = null; }
     await ctx.resume().catch(() => {});
-    micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    micStream = await navigator.mediaDevices.getUserMedia(MIC_OPTS);
     if (!setupDone) { micStream.getTracks().forEach(t => t.stop()); micStream = null; return; }
-    startMic();
+    startMic(usingSP);
     $('hint').textContent = 'המיקרופון חובר מחדש ✓';
     setTimeout(() => { if ($('hint').textContent.includes('חובר מחדש')) setState(state); }, 2500);
   } catch (e) {
@@ -883,11 +924,8 @@ function stopPlayback() {
 
 function teardown(keepMic) {
   clearInterval(micWatch); micWatch = null; clearTimeout(muteTimer);
-  try { if (micNode) { micNode.port.onmessage = null; micNode.disconnect(); } } catch (e) {}
-  try { if (srcNode) srcNode.disconnect(); } catch (e) {}
-  try { if (muteNode) muteNode.disconnect(); } catch (e) {}
-  micNode = srcNode = muteNode = null;
-  if (!keepMic && micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  disconnectMic();
+  if (!keepMic && micStream) { micStream.getTracks().forEach(t => { t.onended = t.onmute = null; t.stop(); }); micStream = null; }
   stopPlayback();
   setupDone = false;
 }
