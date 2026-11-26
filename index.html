@@ -32,15 +32,36 @@
     max-height: 26vh; overflow: hidden; text-align: center; font-size: 15px; line-height: 1.45; }
   #capUser { color: #6fa9b5; margin-bottom: 6px; }
   #capBot { color: #e6fbff; }
-  #evCard { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 5;
-    background: #0b1a1f; border: 1px solid #1d5f6d; border-radius: 16px; padding: 16px; box-shadow: 0 0 30px rgba(34,211,238,.25); }
-  #evCard .evTitle { font-size: 17px; font-weight: 600; color: #fff; margin-bottom: 4px; }
-  #evCard .evWhen { font-size: 14px; color: #9fdbe8; margin-bottom: 12px; }
-  #evCard .evBtns { display: flex; gap: 8px; flex-wrap: wrap; }
-  #evCard a, #evCard button { flex: 1 1 auto; text-align: center; padding: 12px 10px; border-radius: 12px; font-size: 15px;
-    text-decoration: none; font-family: inherit; border: 0; }
-  #evCard .p { background: #22d3ee; color: #00262e; font-weight: 600; }
-  #evCard .s { background: transparent; color: #7fe9ff; border: 1px solid #1d4a55; }
+  #card { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 5;
+    background: #0b1a1f; border: 1px solid #1d5f6d; border-radius: 16px; padding: 16px; box-shadow: 0 0 30px rgba(34,211,238,.25);
+    user-select: text; -webkit-user-select: text; }
+  #card .cTitle { font-size: 17px; font-weight: 600; color: #fff; margin-bottom: 4px; }
+  #card .cSub { font-size: 14px; color: #9fdbe8; margin-bottom: 10px; }
+  #card .cBody { font-size: 15px; color: #e6fbff; white-space: pre-wrap; max-height: 34vh; overflow-y: auto;
+    background: #06121a; border-radius: 10px; padding: 10px; margin-bottom: 12px; line-height: 1.45; }
+  #card .cBtns { display: flex; gap: 8px; flex-wrap: wrap; }
+  #card a, #card button, .pBtn { flex: 1 1 auto; text-align: center; padding: 12px 10px; border-radius: 12px; font-size: 15px;
+    text-decoration: none; font-family: inherit; border: 0; cursor: pointer; }
+  .p { background: #22d3ee; color: #00262e; font-weight: 600; }
+  .s { background: transparent; color: #7fe9ff; border: 1px solid #1d4a55 !important; }
+  #card .wa { background: #25d366; color: #052e16; font-weight: 600; }
+
+  #nbBtn { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 14px; background: none; border: 0;
+    color: #7fe9ff; font-size: 24px; padding: 8px; opacity: .7; }
+  #timer { position: absolute; top: calc(env(safe-area-inset-top) + 56px); left: 0; right: 0; text-align: center;
+    font-size: 30px; font-variant-numeric: tabular-nums; color: #7fe9ff; direction: ltr; }
+  #timer small { display: block; font-size: 13px; color: #5aa9b8; direction: rtl; }
+
+  #panel { position: fixed; inset: 0; z-index: 10; background: #000; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: calc(env(safe-area-inset-top) + 16px) 18px calc(env(safe-area-inset-bottom) + 24px); }
+  #panel h2 { font-size: 16px; color: #7fe9ff; margin: 22px 0 8px; font-weight: 600; }
+  .row2 { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #0b1a1f; border-radius: 12px; margin-bottom: 6px; }
+  .row2 .tx { flex: 1; font-size: 15px; line-height: 1.35; word-break: break-word; }
+  .row2 .meta { display: block; font-size: 12px; color: #5aa9b8; }
+  .row2 button { background: none; border: 1px solid #1d4a55; color: #7fe9ff; border-radius: 10px; width: 36px; height: 36px; font-size: 16px; }
+  .row2 .done .tx { text-decoration: line-through; opacity: .5; }
+  .empty { color: #4b7f8a; font-size: 14px; padding: 4px 2px; }
+  .pr-high { border-right: 3px solid #f87171; } .pr-medium { border-right: 3px solid #fbbf24; } .pr-low { border-right: 3px solid #34d399; }
 
   /* Forms */
   #setup { overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -123,15 +144,17 @@
   <div id="status">הקש כדי לדבר</div>
   <div id="hint"></div>
   <div id="captions"><div id="capUser"></div><div id="capBot"></div></div>
-  <div id="evCard" class="hidden">
-    <div class="evTitle" id="evTitle"></div>
-    <div class="evWhen" id="evWhen"></div>
-    <div class="evBtns">
-      <a id="evIcs" class="p" href="#">יומן האייפון</a>
-      <a id="evGoogle" class="s" href="#" target="_blank" rel="noopener">Google Calendar</a>
-      <button id="evClose" class="s">סגור</button>
-    </div>
+  <button id="nbBtn" aria-label="המחברת שלי">☰</button>
+  <div id="timer" class="hidden"></div>
+  <div id="card" class="hidden"></div>
+</section>
+
+<section id="panel" class="hidden">
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <h1 style="margin:0">המחברת שלי</h1>
+    <button id="panelClose" class="pBtn s" style="flex:0 0 auto;padding:10px 16px">סגור</button>
   </div>
+  <div id="panelBody"></div>
 </section>
 
 <script>
@@ -272,92 +295,389 @@ async function ensureAudio() {
   }
 }
 
-/* ---------- Calendar & reminders tool ---------- */
+/* ---------- Notebook data (stored only on this device) ---------- */
+const EMPTY = () => ({ tasks: [], ideas: [], facts: [], contacts: [], shopping: [] });
+function loadData() {
+  try { const d = JSON.parse(S.get('data') || 'null'); return Object.assign(EMPTY(), d || {}); } catch (e) { return EMPTY(); }
+}
+function saveData(d) { S.set('data', JSON.stringify(d)); renderPanel(); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+const PR = { high: 0, medium: 1, low: 2 };
+const LIST_NAMES = { tasks: 'משימות', ideas: 'רעיונות', facts: 'זיכרון', contacts: 'אנשי קשר', shopping: 'קניות' };
+
+function itemText(list, it) {
+  if (list === 'tasks') return it.title;
+  if (list === 'ideas') return it.text;
+  if (list === 'facts') return it.text;
+  if (list === 'contacts') return it.name;
+  if (list === 'shopping') return it.item;
+  return '';
+}
+function findItem(d, list, query) {
+  const arr = d[list] || [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return -1;
+  let i = arr.findIndex(it => it.id === query);
+  if (i < 0) i = arr.findIndex(it => itemText(list, it).toLowerCase() === q);
+  if (i < 0) i = arr.findIndex(it => itemText(list, it).toLowerCase().includes(q));
+  if (i < 0) i = arr.findIndex(it => q.includes(itemText(list, it).toLowerCase()) && itemText(list, it).length > 1);
+  return i;
+}
+function normPhone(p) {
+  let s = String(p || '').replace(/[^\d+]/g, '');
+  if (s.startsWith('+')) s = s.slice(1);
+  else if (s.startsWith('00')) s = s.slice(2);
+  else if (s.startsWith('0')) s = '972' + s.slice(1);
+  return /^\d{8,15}$/.test(s) ? s : '';
+}
+
+function memorySnapshot() {
+  const d = loadData();
+  const lines = [];
+  const open = d.tasks.filter(t => !t.done).sort((a, b) => (PR[a.priority] ?? 1) - (PR[b.priority] ?? 1));
+  lines.push('משימות פתוחות: ' + (open.length ? '' : 'אין'));
+  open.slice(0, 40).forEach(t => lines.push(`- [${t.id}] ${t.title} (${t.priority || 'medium'}${t.due ? ', עד ' + t.due : ''})`));
+  if (d.facts.length) { lines.push('דברים שביקשו ממך לזכור:'); d.facts.slice(-60).forEach(f => lines.push(`- (${f.category || 'other'}) ${f.text}`)); }
+  if (d.contacts.length) lines.push('אנשי קשר שמורים: ' + d.contacts.map(c => c.name).join(', '));
+  if (d.shopping.length) lines.push('רשימת קניות: ' + d.shopping.map(s => s.item).join(', '));
+  if (d.ideas.length) { lines.push('רעיונות אחרונים:'); d.ideas.slice(-15).forEach(i => lines.push(`- ${i.text}${i.tag ? ' #' + i.tag : ''}`)); }
+  return lines.join('\n').slice(0, 7000);
+}
+
+/* ---------- Tool declarations ---------- */
+const STR = d => ({ type: 'STRING', description: d });
+const INT = d => ({ type: 'INTEGER', description: d });
+const LIST_ENUM = { type: 'STRING', enum: ['tasks', 'ideas', 'facts', 'contacts', 'shopping'], description: 'Which list' };
 const TOOLS_DECL = {
-  functionDeclarations: [{
-    name: 'add_calendar_event',
-    description: 'Prepare a calendar event or a reminder for the user. Use for meetings, tasks with a time, and any "remind me" request (a reminder = an event with an alert). The user confirms it with one tap on screen.',
-    parameters: {
-      type: 'OBJECT',
-      properties: {
-        title: { type: 'STRING', description: 'Short event title, in the user\'s language' },
-        start: { type: 'STRING', description: 'Local start date-time, format YYYY-MM-DDTHH:MM (24h), e.g. 2026-11-27T10:00' },
-        duration_minutes: { type: 'INTEGER', description: 'Length in minutes. Default 30. Use 15 for a simple reminder.' },
-        alert_minutes_before: { type: 'INTEGER', description: 'Minutes before start to alert. 0 = at start time. Default 15; for a "remind me at X" request use 0.' },
-        notes: { type: 'STRING', description: 'Optional details' }
-      },
-      required: ['title', 'start']
-    }
-  }]
+  functionDeclarations: [
+    { name: 'add_calendar_event',
+      description: 'Prepare a calendar event or reminder (a reminder = event with an alert). Supports repeating reminders (bills, birthdays, routines). The user confirms with one tap on screen.',
+      parameters: { type: 'OBJECT', required: ['title', 'start'], properties: {
+        title: STR('Short title in the user\'s language'),
+        start: STR('Local start, format YYYY-MM-DDTHH:MM (24h)'),
+        duration_minutes: INT('Default 30; 15 for a simple reminder'),
+        alert_minutes_before: INT('Default 15; for "remind me at X" use 0'),
+        repeat: { type: 'STRING', enum: ['none', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'], description: 'Default none' },
+        repeat_count: INT('Optional number of occurrences; omit for forever'),
+        notes: STR('Optional details') } } },
+    { name: 'add_tasks',
+      description: 'Add one or more tasks to the user\'s task list. Use for brain dumps: split everything the user said into separate tasks with a priority.',
+      parameters: { type: 'OBJECT', required: ['tasks'], properties: {
+        tasks: { type: 'ARRAY', items: { type: 'OBJECT', required: ['title'], properties: {
+          title: STR('Short, concrete task'),
+          priority: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+          due: STR('Optional due date YYYY-MM-DD') } } } } } },
+    { name: 'complete_task', description: 'Mark a task as done.',
+      parameters: { type: 'OBJECT', required: ['query'], properties: { query: STR('Task id or part of its title') } } },
+    { name: 'get_list', description: 'Read one of the user\'s lists (fresh data).',
+      parameters: { type: 'OBJECT', required: ['list'], properties: { list: LIST_ENUM } } },
+    { name: 'delete_item', description: 'Delete an item from one of the lists.',
+      parameters: { type: 'OBJECT', required: ['list', 'query'], properties: { list: LIST_ENUM, query: STR('Item id or part of its text') } } },
+    { name: 'save_idea', description: 'Save a content/marketing or personal idea to the idea bank.',
+      parameters: { type: 'OBJECT', required: ['text'], properties: { text: STR('The idea'), tag: STR('Optional short tag, e.g. instagram, tiktok, campaign') } } },
+    { name: 'remember', description: 'Permanently remember a fact: where the user put something, brand/product info, personal preferences, important dates.',
+      parameters: { type: 'OBJECT', required: ['text'], properties: {
+        text: STR('The fact, written clearly so it makes sense later'),
+        category: { type: 'STRING', enum: ['location', 'brand', 'personal', 'other'] } } } },
+    { name: 'save_contact', description: 'Save a contact name + phone for WhatsApp.',
+      parameters: { type: 'OBJECT', required: ['name', 'phone'], properties: { name: STR('Name as the user calls them'), phone: STR('Phone number') } } },
+    { name: 'shopping_add', description: 'Add items to the shopping list.',
+      parameters: { type: 'OBJECT', required: ['items'], properties: { items: { type: 'ARRAY', items: { type: 'STRING' } } } } },
+    { name: 'shopping_clear', description: 'Empty the shopping list (only when the user asks).',
+      parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'start_timer', description: 'Start a countdown timer on screen (focus sessions, cooking, breaks).',
+      parameters: { type: 'OBJECT', required: ['minutes'], properties: { minutes: INT('1-180'), label: STR('What it is for') } } },
+    { name: 'show_text', description: 'Show written text on screen with copy and WhatsApp buttons. Use for posts, captions, emails, scripts, lists — anything the user will paste somewhere.',
+      parameters: { type: 'OBJECT', required: ['text'], properties: { title: STR('Short label'), text: STR('The full text') } } },
+    { name: 'send_whatsapp', description: 'Prepare a WhatsApp message. Opens WhatsApp with the text ready; the user presses send.',
+      parameters: { type: 'OBJECT', required: ['text'], properties: {
+        text: STR('Message text'),
+        to_name: STR('Saved contact name, if known'),
+        to_phone: STR('Phone number, if the user said one') } } }
+  ]
 };
 
 function toolContext() {
   const now = new Date();
   const local = now.toLocaleString('he-IL', { weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const iso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  return `\n\nהזמן עכשיו אצל המשתמש: ${local} (${iso}).
-יש לך כלי add_calendar_event. כשמבקשים לקבוע פגישה, משימה עם שעה או "תזכיר לי", קרא לו עם תאריך ושעה מקומיים מדויקים (חשב "מחר", "ביום ראשון" וכו' לפי הזמן הנוכחי).
-אחרי הקריאה אמור בקצרה מה הכנת, ושצריך ללחוץ על הכפתור במסך כדי לשמור ביומן. אם חסרה שעה, שאל קודם.`;
+  return `
+
+== מערכת ==
+הזמן עכשיו: ${local} (${iso}). חשב "מחר", "ביום ראשון" וכו' לפי זה.
+המשתמש מתקשה להיות מסודר. התפקיד שלך: להוריד ממנו עומס, לא להוסיף. חם, קצר, בלי הטפות ובלי רגשות אשם.
+
+איך לעבוד עם הכלים:
+- פריקת מוח: כשהוא שופך כמה דברים, פצל למשימות קצרות עם עדיפות וקרא ל-add_tasks פעם אחת. אחר כך אמור כמה רשמת, מה הכי דחוף, והצע לשים ביומן את מה שיש לו זמן.
+- "מה עכשיו?" / "מה הדבר הבא?": בחר משימה אחת בלבד מהרשימה (דחוף + קל להתחיל), הצע צעד ראשון קטן, והצע טיימר.
+- משימה גדולה או מפחידה: פרק ל-3 עד 5 צעדים קטנים (אפשר כמשימות נפרדות).
+- "תזכיר לי": add_calendar_event עם alert_minutes_before=0. דברים חוזרים (חשבונות, ימי הולדת, תרופות, שכירות): השתמש ב-repeat.
+- "בוקר טוב" / תכנון בוקר: שאל מה חייב לקרות היום ואם יש פגישות, הצע 3 דברים עיקריים, ושים תזכורות לחשובים.
+- "ערב טוב" / סיכום ערב: שאל מה הספיק, סמן כבוצע, העבר את השאר למחר בלי ביקורת.
+- אם הוא רוצה שגרת בוקר/ערב: קבע אירוע יומי חוזר "לפתוח את ג'רוויס" בשעה שהוא בוחר.
+- "איפה שמתי...": חפש בזיכרון למטה. כשהוא אומר איפה הניח משהו, או מידע על המותג/המוצרים, קרא ל-remember.
+- רעיונות לתוכן: save_idea. פוסטים, כיתובים, מיילים, תסריטים: כתוב אותם וקרא ל-show_text כדי שיוכל להעתיק, ובקול אמור רק משפט קצר.
+- וואטסאפ: send_whatsapp. אם יש איש קשר שמור השתמש ב-to_name; אם אין, שאל מספר ושמור עם save_contact. ההודעה נפתחת והוא לוחץ שלח.
+- כשמשהו מופיע במסך (תזכורת, טקסט, וואטסאפ), אמור בקצרה שצריך ללחוץ על הכפתור.
+- אל תקריא רשימות ארוכות בקול. תן עד 3 פריטים ואמור שהשאר במחברת (כפתור ☰).
+
+== הזיכרון של המשתמש ==
+${memorySnapshot()}`;
 }
 
+/* ---------- Cards ---------- */
+const cardQueue = [];
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function showCard(c) { cardQueue.push(c); if (cardQueue.length === 1) renderCard(); }
+function closeCard() { cardQueue.shift(); renderCard(); }
+function renderCard() {
+  const box = $('card');
+  box.textContent = '';
+  const c = cardQueue[0];
+  if (!c) { box.classList.add('hidden'); return; }
+  box.appendChild(el('div', 'cTitle', c.title));
+  if (c.sub) box.appendChild(el('div', 'cSub', c.sub));
+  if (c.body) box.appendChild(el('div', 'cBody', c.body));
+  const btns = el('div', 'cBtns');
+  (c.buttons || []).forEach(b => {
+    const e = b.href ? el('a', b.cls || 's', b.label) : el('button', b.cls || 's', b.label);
+    if (b.href) { e.href = b.href; if (b.download) e.setAttribute('download', b.download); if (b.blank) { e.target = '_blank'; e.rel = 'noopener'; } }
+    e.addEventListener('click', ev => {
+      if (b.onClick) { ev.preventDefault(); b.onClick(e); }
+      if (b.closes !== false) setTimeout(closeCard, b.href ? 600 : 0);
+    });
+    btns.appendChild(e);
+  });
+  btns.appendChild((() => { const x = el('button', 's', 'סגור'); x.onclick = closeCard; return x; })());
+  box.appendChild(btns);
+  box.classList.remove('hidden');
+}
+$('card').addEventListener('click', e => e.stopPropagation());
+
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+    try { document.execCommand('copy'); } catch (_) {} t.remove();
+  }
+  if (btn) btn.textContent = 'הועתק ✓';
+}
+function waLink(text, phone) { return 'https://wa.me/' + (phone || '') + '?text=' + encodeURIComponent(text); }
+
+/* ---------- Calendar ---------- */
 function pad(n) { return String(n).padStart(2, '0'); }
 function utcStamp(d) {
   return d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + 'T' +
     pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + '00Z';
 }
 function icsEscape(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1'); }
+const RRULES = { daily: 'FREQ=DAILY', weekdays: 'FREQ=WEEKLY;BYDAY=SU,MO,TU,WE,TH', weekly: 'FREQ=WEEKLY', monthly: 'FREQ=MONTHLY', yearly: 'FREQ=YEARLY' };
+const REPEAT_HE = { daily: 'כל יום', weekdays: 'כל יום א׳-ה׳', weekly: 'כל שבוע', monthly: 'כל חודש', yearly: 'כל שנה' };
 
-function prepareEvent(args) {
+function buildEvent(args) {
   const title = String(args.title || 'תזכורת').slice(0, 200);
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(String(args.start || ''));
-  if (!m) return { ok: false, error: 'start must be YYYY-MM-DDTHH:MM' };
+  if (!m) return { error: 'start must be YYYY-MM-DDTHH:MM' };
   const start = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  if (isNaN(start)) return { ok: false, error: 'invalid date' };
+  if (isNaN(start)) return { error: 'invalid date' };
   const dur = Math.max(5, Math.min(24 * 60, parseInt(args.duration_minutes, 10) || 30));
   const alertRaw = parseInt(args.alert_minutes_before, 10);
   const alertMin = isNaN(alertRaw) ? 15 : Math.max(0, Math.min(7 * 24 * 60, alertRaw));
   const end = new Date(start.getTime() + dur * 60000);
   const notes = String(args.notes || '').slice(0, 1000);
-
+  const rep = RRULES[args.repeat] ? args.repeat : 'none';
+  const count = parseInt(args.repeat_count, 10);
+  const rrule = rep !== 'none' ? 'RRULE:' + RRULES[rep] + (count > 0 ? ';COUNT=' + Math.min(count, 1000) : '') : null;
   const ics = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Jarvis//HE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    'BEGIN:VEVENT',
-    'UID:' + Date.now() + '-' + Math.random().toString(36).slice(2) + '@jarvis',
-    'DTSTAMP:' + utcStamp(new Date()),
-    'DTSTART:' + utcStamp(start), 'DTEND:' + utcStamp(end),
-    'SUMMARY:' + icsEscape(title),
-    notes ? 'DESCRIPTION:' + icsEscape(notes) : null,
+    'BEGIN:VEVENT', 'UID:' + uid() + '@jarvis', 'DTSTAMP:' + utcStamp(new Date()),
+    'DTSTART:' + utcStamp(start), 'DTEND:' + utcStamp(end), rrule,
+    'SUMMARY:' + icsEscape(title), notes ? 'DESCRIPTION:' + icsEscape(notes) : null,
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEscape(title), 'TRIGGER:-PT' + alertMin + 'M', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR'
   ].filter(Boolean).join('\r\n');
-
-  $('evIcs').href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
-  $('evIcs').setAttribute('download', 'jarvis-event.ics');
-  $('evGoogle').href = 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
-    '&text=' + encodeURIComponent(title) +
-    '&dates=' + utcStamp(start) + '/' + utcStamp(end) +
-    (notes ? '&details=' + encodeURIComponent(notes) : '');
-  $('evTitle').textContent = title;
-  $('evWhen').textContent = start.toLocaleString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) +
-    ' · התראה ' + (alertMin ? alertMin + ' דק\' לפני' : 'בזמן');
-  $('evCard').classList.remove('hidden');
-  return { ok: true, status: 'Shown to the user. They must tap a button on screen to save it to their calendar.' };
+  const google = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) +
+    '&dates=' + utcStamp(start) + '/' + utcStamp(end) + (notes ? '&details=' + encodeURIComponent(notes) : '') +
+    (rrule ? '&recur=' + encodeURIComponent(rrule) : '');
+  const when = start.toLocaleString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) +
+    (rep !== 'none' ? ' · ' + REPEAT_HE[rep] : '') + ' · התראה ' + (alertMin ? alertMin + ' דק\' לפני' : 'בזמן');
+  return { title, ics, google, when };
 }
 
-$('evCard').addEventListener('click', e => e.stopPropagation());
-$('evClose').onclick = () => $('evCard').classList.add('hidden');
-$('evIcs').addEventListener('click', () => setTimeout(() => $('evCard').classList.add('hidden'), 500));
-$('evGoogle').addEventListener('click', () => setTimeout(() => $('evCard').classList.add('hidden'), 500));
+/* ---------- Timer ---------- */
+let timerEnd = 0, timerLabel = '', timerIv = null, wakeLock = null;
+function startTimer(min, label) {
+  timerEnd = Date.now() + min * 60000; timerLabel = label || 'טיימר';
+  S.set('timer', JSON.stringify({ end: timerEnd, label: timerLabel }));
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; }).catch(() => {}); } catch (e) {}
+  clearInterval(timerIv); timerIv = setInterval(tickTimer, 500); tickTimer();
+}
+function stopTimer() {
+  clearInterval(timerIv); timerIv = null; timerEnd = 0; S.del('timer');
+  $('timer').classList.add('hidden');
+  try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null;
+}
+function tickTimer() {
+  if (!timerEnd) return;
+  const left = timerEnd - Date.now();
+  if (left <= 0) {
+    const label = timerLabel; stopTimer(); beep();
+    showCard({ title: '⏰ הזמן נגמר', sub: label, buttons: [] });
+    if (ws && ws.readyState === 1 && setupDone) {
+      ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[מערכת] הטיימר "${label}" הסתיים. תגיד לי את זה בקצרה ותשאל מה הלאה.` }] }], turnComplete: true } }));
+    }
+    return;
+  }
+  const s = Math.ceil(left / 1000);
+  const t = $('timer'); t.classList.remove('hidden'); t.textContent = '';
+  t.appendChild(document.createTextNode(pad(Math.floor(s / 60)) + ':' + pad(s % 60)));
+  t.appendChild(el('small', null, timerLabel + ' · הקש כאן לביטול'));
+}
+$('timer').addEventListener('click', e => { e.stopPropagation(); stopTimer(); });
+function beep() {
+  try {
+    const c = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (c.state !== 'running') c.resume();
+    [0, 0.35, 0.7].forEach(off => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = 880; g.gain.setValueAtTime(0.0001, c.currentTime + off);
+      g.gain.exponentialRampToValueAtTime(0.4, c.currentTime + off + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + off + 0.28);
+      o.connect(g); g.connect(c.destination); o.start(c.currentTime + off); o.stop(c.currentTime + off + 0.3);
+    });
+  } catch (e) {}
+}
+(() => { try { const t = JSON.parse(S.get('timer') || 'null'); if (t && t.end) { timerEnd = t.end; timerLabel = t.label; timerIv = setInterval(tickTimer, 500); } } catch (e) {} })();
+
+/* ---------- Tool execution ---------- */
+function runTool(name, a) {
+  const d = loadData();
+  switch (name) {
+    case 'add_calendar_event': {
+      const ev = buildEvent(a);
+      if (ev.error) return { ok: false, error: ev.error };
+      showCard({ title: '📅 ' + ev.title, sub: ev.when, buttons: [
+        { label: 'יומן האייפון', cls: 'p', href: 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ev.ics), download: 'jarvis.ics' },
+        { label: 'Google Calendar', href: ev.google, blank: true } ] });
+      return { ok: true, status: 'Shown on screen. The user must tap a button to save it.' };
+    }
+    case 'add_tasks': {
+      const list = Array.isArray(a.tasks) ? a.tasks : [];
+      const added = list.filter(t => t && t.title).slice(0, 50).map(t => ({
+        id: uid(), title: String(t.title).slice(0, 200), priority: PR[t.priority] != null ? t.priority : 'medium',
+        due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : '', done: false, created: Date.now() }));
+      d.tasks.push(...added); saveData(d);
+      return { ok: true, added: added.map(t => ({ id: t.id, title: t.title, priority: t.priority })) };
+    }
+    case 'complete_task': {
+      const i = findItem({ tasks: d.tasks.filter(t => !t.done).concat(d.tasks.filter(t => t.done)) }, 'tasks', a.query);
+      if (i < 0) return { ok: false, error: 'not found' };
+      const sorted = d.tasks.filter(t => !t.done).concat(d.tasks.filter(t => t.done));
+      const t = sorted[i]; t.done = true; t.doneAt = Date.now(); saveData(d);
+      return { ok: true, done: t.title, open_left: d.tasks.filter(x => !x.done).length };
+    }
+    case 'get_list': {
+      const L = d[a.list]; if (!L) return { ok: false, error: 'unknown list' };
+      if (a.list === 'tasks') return { ok: true, open: L.filter(t => !t.done).map(t => ({ id: t.id, title: t.title, priority: t.priority, due: t.due })), done_count: L.filter(t => t.done).length };
+      return { ok: true, items: L.slice(-100) };
+    }
+    case 'delete_item': {
+      if (!d[a.list]) return { ok: false, error: 'unknown list' };
+      const i = findItem(d, a.list, a.query);
+      if (i < 0) return { ok: false, error: 'not found' };
+      const [rm] = d[a.list].splice(i, 1); saveData(d);
+      return { ok: true, deleted: itemText(a.list, rm) };
+    }
+    case 'save_idea': {
+      d.ideas.push({ id: uid(), text: String(a.text || '').slice(0, 1000), tag: String(a.tag || '').slice(0, 40), created: Date.now() });
+      saveData(d); return { ok: true, total_ideas: d.ideas.length };
+    }
+    case 'remember': {
+      d.facts.push({ id: uid(), text: String(a.text || '').slice(0, 500), category: a.category || 'other', created: Date.now() });
+      saveData(d); return { ok: true };
+    }
+    case 'save_contact': {
+      const phone = normPhone(a.phone); if (!phone) return { ok: false, error: 'invalid phone' };
+      const name = String(a.name || '').trim().slice(0, 60);
+      const i = d.contacts.findIndex(c => c.name.toLowerCase() === name.toLowerCase());
+      if (i >= 0) d.contacts[i].phone = phone; else d.contacts.push({ id: uid(), name, phone });
+      saveData(d); return { ok: true };
+    }
+    case 'shopping_add': {
+      const items = (Array.isArray(a.items) ? a.items : []).map(s => String(s).trim()).filter(Boolean).slice(0, 50);
+      items.forEach(item => { if (!d.shopping.some(s => s.item === item)) d.shopping.push({ id: uid(), item }); });
+      saveData(d); return { ok: true, list: d.shopping.map(s => s.item) };
+    }
+    case 'shopping_clear': { d.shopping = []; saveData(d); return { ok: true }; }
+    case 'start_timer': {
+      const min = Math.max(1, Math.min(180, parseInt(a.minutes, 10) || 25));
+      startTimer(min, String(a.label || '').slice(0, 60));
+      return { ok: true, minutes: min, note: 'Screen must stay on with the app open for the alarm.' };
+    }
+    case 'show_text': {
+      const text = String(a.text || '');
+      showCard({ title: a.title || 'טקסט', body: text, buttons: [
+        { label: 'העתק', cls: 'p', closes: false, onClick: b => copyText(text, b) },
+        { label: 'וואטסאפ', cls: 'wa', href: waLink(text), blank: true } ] });
+      return { ok: true, status: 'Shown on screen with copy button.' };
+    }
+    case 'send_whatsapp': {
+      const text = String(a.text || '');
+      let phone = '', who = '';
+      if (a.to_phone) { phone = normPhone(a.to_phone); who = a.to_name || a.to_phone; }
+      if (!phone && a.to_name) {
+        const i = findItem(d, 'contacts', a.to_name);
+        if (i >= 0) { phone = d.contacts[i].phone; who = d.contacts[i].name; }
+        else return { ok: false, error: 'contact not saved; ask the user for the number, then save_contact' };
+      }
+      showCard({ title: '💬 וואטסאפ' + (who ? ' ל' + who : ''), sub: phone ? '' : 'תבחר למי לשלוח בתוך וואטסאפ', body: text, buttons: [
+        { label: 'פתח בוואטסאפ', cls: 'wa', href: waLink(text, phone), blank: true },
+        { label: 'העתק', closes: false, onClick: b => copyText(text, b) } ] });
+      return { ok: true, status: 'Shown on screen. User taps to open WhatsApp and presses send.' };
+    }
+  }
+  return { ok: false, error: 'unknown tool' };
+}
 
 function handleToolCall(tc) {
   const responses = (tc.functionCalls || []).map(fc => {
     let result;
-    try { result = fc.name === 'add_calendar_event' ? prepareEvent(fc.args || {}) : { ok: false, error: 'unknown tool' }; }
-    catch (e) { result = { ok: false, error: String(e) }; }
+    try { result = runTool(fc.name, fc.args || {}); } catch (e) { result = { ok: false, error: String(e) }; }
     return { id: fc.id, name: fc.name, response: result };
   });
   if (ws && ws.readyState === 1 && responses.length) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
 }
+
+/* ---------- Notebook panel ---------- */
+function renderPanel() {
+  const body = $('panelBody'); if (!body || $('panel').classList.contains('hidden')) return;
+  const d = loadData(); body.textContent = '';
+  const section = (key, items, rowFn) => {
+    body.appendChild(el('h2', null, LIST_NAMES[key] + (items.length ? ' (' + items.length + ')' : '')));
+    if (!items.length) { body.appendChild(el('div', 'empty', 'ריק')); return; }
+    items.forEach(it => body.appendChild(rowFn(it)));
+  };
+  const mkRow = (text, meta, cls, actions) => {
+    const r = el('div', 'row2 ' + (cls || '')), tx = el('div', 'tx', text);
+    if (meta) tx.appendChild(el('span', 'meta', meta));
+    r.appendChild(tx); actions.forEach(a => { const b = el('button', null, a[0]); b.onclick = a[1]; r.appendChild(b); });
+    return r;
+  };
+  const del = (list, id) => () => { const x = loadData(); x[list] = x[list].filter(i => i.id !== id); saveData(x); };
+  const open = d.tasks.filter(t => !t.done).sort((a, b) => (PR[a.priority] ?? 1) - (PR[b.priority] ?? 1));
+  section('tasks', open, t => mkRow(t.title, t.due ? 'עד ' + t.due : '', 'pr-' + (t.priority || 'medium'), [
+    ['✓', () => { const x = loadData(); const f = x.tasks.find(i => i.id === t.id); if (f) { f.done = true; f.doneAt = Date.now(); } saveData(x); }],
+    ['✕', del('tasks', t.id)]]));
+  const doneN = d.tasks.filter(t => t.done).length;
+  if (doneN) { const b = el('button', 'pBtn s', 'נקה ' + doneN + ' משימות שבוצעו'); b.style.width = '100%'; b.style.marginTop = '6px';
+    b.onclick = () => { const x = loadData(); x.tasks = x.tasks.filter(t => !t.done); saveData(x); }; body.appendChild(b); }
+  section('shopping', d.shopping, s => mkRow(s.item, '', '', [['✕', del('shopping', s.id)]]));
+  section('ideas', d.ideas.slice().reverse(), i => mkRow(i.text, i.tag ? '#' + i.tag : '', '', [['⧉', ev => copyText(i.text, ev.target)], ['✕', del('ideas', i.id)]]));
+  section('facts', d.facts.slice().reverse(), f => mkRow(f.text, '', '', [['✕', del('facts', f.id)]]));
+  section('contacts', d.contacts, c => mkRow(c.name, '+' + c.phone, '', [['✕', del('contacts', c.id)]]));
+}
+$('nbBtn').addEventListener('click', e => { e.stopPropagation(); $('panel').classList.remove('hidden'); renderPanel(); });
+$('panelClose').onclick = () => $('panel').classList.add('hidden');
 
 function buildSetup(search) {
   const setup = {
