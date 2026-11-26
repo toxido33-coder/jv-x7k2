@@ -256,7 +256,7 @@ const WORKLET = `class R extends AudioWorkletProcessor{constructor(){super();thi
 process(i){const c=i[0]&&i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===this.b.length){this.port.postMessage(this.b.slice(0));this.n=0;}}}return true;}}
 registerProcessor('jv-rec',R);`;
 
-let ws = null, ctx = null, micStream = null, micNode = null, srcNode = null, muteNode = null;
+let ws = null, ctx = null, pctx = null, micStream = null, micNode = null, srcNode = null, muteNode = null;
 let inAnalyser = null, outAnalyser = null, workletReady = false;
 let state = 'idle', setupDone = false;
 let nextTime = 0; const playing = new Set();
@@ -285,7 +285,6 @@ function createCtx(rate) {
   const AC = window.AudioContext || window.webkitAudioContext;
   try { ctx = rate ? new AC({ sampleRate: rate }) : new AC(); } catch (e) { ctx = new AC(); }
   ctxRate = ctx.sampleRate;
-  outAnalyser = ctx.createAnalyser(); outAnalyser.fftSize = 512; outAnalyser.connect(ctx.destination);
   inAnalyser = ctx.createAnalyser(); inAnalyser.fftSize = 512;
   workletReady = false;
 }
@@ -294,6 +293,12 @@ function createCtx(rate) {
 // so if it's still paused we ask for one more tap (the mic is already open by then).
 async function ensureAudio() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+  // Playback runs in its own context at the phone's native rate, so the voice never changes pitch.
+  if (!pctx) {
+    pctx = new (window.AudioContext || window.webkitAudioContext)();
+    outAnalyser = pctx.createAnalyser(); outAnalyser.fftSize = 512; outAnalyser.connect(pctx.destination);
+  }
+  const playP = pctx.resume().catch(() => {});
   if (!ctx) createCtx();
   let resumeP = ctx.resume().catch(() => {}); // inside the tap, before any await
 
@@ -307,7 +312,7 @@ async function ensureAudio() {
     createCtx(micRate);
     resumeP = ctx.resume().catch(() => {});
   }
-  await resumeP;
+  await resumeP; await playP;
 
   if (!workletReady && ctx.audioWorklet) {
     try {
@@ -316,7 +321,7 @@ async function ensureAudio() {
       workletReady = true;
     } catch (e) { workletReady = false; }
   }
-  return ctx.state === 'running';
+  return ctx.state === 'running' && pctx.state === 'running';
 }
 
 /* ---------- Notebook data (stored only on this device) ---------- */
@@ -560,7 +565,7 @@ function tickTimer() {
 $('timer').addEventListener('click', e => { e.stopPropagation(); stopTimer(); });
 function beep() {
   try {
-    const c = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const c = pctx || new (window.AudioContext || window.webkitAudioContext)();
     if (c.state !== 'running') c.resume();
     [0, 0.35, 0.7].forEach(off => {
       const o = c.createOscillator(), g = c.createGain();
@@ -832,6 +837,7 @@ function startMic(forceSP) {
   micWatch = setInterval(() => {
     if (!setupDone || recovering) return;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (pctx && pctx.state !== 'running') pctx.resume().catch(() => {});
     if (Date.now() - lastChunkAt > 2000) {
       // No audio arriving at all: first switch to the backup capture path, then reconnect the mic.
       recoverMic(!usingSP);
@@ -902,11 +908,14 @@ function playPCM(data) {
     f[i] = v / 32768;
   }
   if (!n) return;
-  const buf = ctx.createBuffer(1, n, 24000);
+  const buf = pctx.createBuffer(1, n, 24000);
   buf.getChannelData(0).set(f);
-  const src = ctx.createBufferSource();
+  const src = pctx.createBufferSource();
   src.buffer = buf; src.connect(outAnalyser);
-  const t = Math.max(ctx.currentTime + 0.04, nextTime);
+  // Small jitter buffer: start each reply ~0.25s late so network hiccups don't cause stutter.
+  const now = pctx.currentTime;
+  let t = nextTime;
+  if (t < now + 0.03) t = now + (playing.size ? 0.12 : 0.25);
   src.start(t); nextTime = t + buf.duration;
   playing.add(src);
   if (state === 'listening') setState('speaking');
