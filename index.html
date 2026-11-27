@@ -193,6 +193,7 @@ const S = {
   wipe: () => { try { Object.keys(localStorage).filter(k => k.startsWith('jv_')).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
 };
 
+if (S.get('fix') !== '5') { S.del('compat'); S.set('fix', '5'); }
 if (S.get('prompt') === OLD_DEFAULT_PROMPT) S.set('prompt', DEFAULT_PROMPT);
 S.del('voice');
 
@@ -285,12 +286,12 @@ function setState(s, msg) {
   document.body.dataset.state = s;
 }
 
+const QUOTA_RE = /RESOURCE_EXHAUSTED|quota|rate[ _-]?limit|too many requests/i;
 function explain(ev) {
   const r = (ev && ev.reason) || '';
-  if (/api key|API_KEY|permission|PERMISSION_DENIED/i.test(r)) return 'המפתח לא תקין. בדוק אותו בהגדרות.';
-  if (/quota|RESOURCE_EXHAUSTED|rate/i.test(r)) return 'נגמרה המכסה החינמית לעכשיו. נסה שוב מאוחר יותר.';
-  if (/not found|model/i.test(r)) return 'המודל לא זמין: ' + r;
-  return 'לא הצלחתי להתחבר' + (r ? ': ' + r : '. בדוק אינטרנט ונסה שוב.');
+  if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(r)) return 'המפתח לא תקין. בדוק אותו בהגדרות.';
+  if (QUOTA_RE.test(r)) return 'גוגל אומר שנגמרה המכסה החינמית לעכשיו. נסה שוב בעוד כמה דקות.';
+  return 'לא הצלחתי להתחבר' + (r ? ' (' + r.slice(0, 160) + ')' : '. בדוק אינטרנט ונסה שוב.');
 }
 
 const MIC_OPTS = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } };
@@ -729,7 +730,7 @@ function buildSetup(level) {
     model: 'models/' + MODEL,
     generationConfig: {
       responseModalities: ['AUDIO'],
-      speechConfig: Object.assign({ voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } }, level < 1 ? { languageCode: 'he-IL' } : {})
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } }
     },
     systemInstruction: { parts: [{ text: (S.get('prompt') || DEFAULT_PROMPT) + LOCKED_RULES + nickRule() + toolContext() }] },
     inputAudioTranscription: {},
@@ -777,7 +778,7 @@ async function startSession(level) {
     if (sock !== ws) return;
     ws = null;
     const wasSetup = setupDone;
-    if (!wasSetup && level < 2 && !/api key|API_KEY|quota|RESOURCE_EXHAUSTED/i.test(ev.reason || '')) {
+    if (!wasSetup && level < 2 && !/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(ev.reason || '') && !QUOTA_RE.test(ev.reason || '')) {
       teardown(true); startSession(level + 1); return;   // an option wasn't accepted: retry with fewer
     }
     teardown(false);
