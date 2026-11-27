@@ -62,6 +62,10 @@
   .row2 .tx { flex: 1; font-size: 15px; line-height: 1.35; word-break: break-word; }
   .row2 .meta { display: block; font-size: 12px; color: #5aa9b8; }
   .row2 button { background: none; border: 1px solid #1d4a55; color: #7fe9ff; border-radius: 10px; width: 36px; height: 36px; font-size: 16px; }
+  .qa { display: flex; gap: 6px; margin-top: 14px; }
+  .qa input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 16px; color: #fff; background: #0b1a1f; border: 1px solid #1d4a55; border-radius: 12px; font-family: inherit; }
+  .qa .pBtn { flex: 0 0 auto; padding: 10px 12px; font-size: 14px; }
+  .due-now { background: #2a1416 !important; }
   .row2 .done .tx { text-decoration: line-through; opacity: .5; }
   .empty { color: #4b7f8a; font-size: 14px; padding: 4px 2px; }
   .pr-high { border-right: 3px solid #f87171; } .pr-medium { border-right: 3px solid #fbbf24; } .pr-low { border-right: 3px solid #34d399; }
@@ -158,7 +162,7 @@
 
 // Main voice model, plus a backup model with its own separate daily free quota.
 const MODELS = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview'];
-const APP_VERSION = '10';
+const APP_VERSION = '11';
 // Google's free daily quota resets at midnight Pacific time (~10:00 in Israel).
 function quotaDay() { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); } catch (e) { return new Date().toISOString().slice(0, 10); } }
 function pickModel() { return S.get('mainQuotaDay') === quotaDay() ? 1 : 0; }
@@ -300,7 +304,7 @@ let userText = '', botText = '', turnDone = false;
 
 function setState(s, msg) {
   state = s;
-  const labels = { idle: 'הקש כדי לדבר', connecting: 'מתחבר…', listening: 'מקשיב…', speaking: 'מדבר…', error: 'שגיאה' };
+  const labels = { idle: 'הקש כדי לדבר', connecting: 'מתחברת…', listening: 'מקשיבה…', speaking: 'מדברת…', error: 'שגיאה' };
   $('status').textContent = msg || labels[s];
   $('hint').textContent = (s === 'listening' || s === 'speaking') ? 'הקש כדי לסיים' : '';
   document.body.dataset.state = s;
@@ -310,7 +314,9 @@ const QUOTA_RE = /RESOURCE_EXHAUSTED|quota|rate[ _-]?limit|too many requests/i;
 function explain(ev) {
   const r = (ev && ev.reason) || '';
   if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(r)) return 'המפתח לא תקין. בדוק אותו בהגדרות.';
-  if (QUOTA_RE.test(r)) return 'גוגל אומר שנגמרה המכסה החינמית לעכשיו. נסה שוב בעוד כמה דקות.';
+  if (QUOTA_RE.test(r)) return sessionModel === 1
+    ? 'המכסה החינמית של היום נגמרה בשני המודלים. היא מתחדשת מחר בסביבות 10:00 בבוקר.'
+    : 'גוגל אומר שנגמרה המכסה החינמית לעכשיו. נסה שוב בעוד כמה דקות.';
   return 'לא הצלחתי להתחבר' + (r ? ' (' + r.slice(0, 160) + ')' : '. בדוק אינטרנט ונסה שוב.');
 }
 
@@ -395,12 +401,24 @@ function normPhone(p) {
   return /^\d{8,15}$/.test(s) ? s : '';
 }
 
+function localDate(dt) { const x = dt || new Date(); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }
+function dueTag(due) {
+  if (!due) return '';
+  const today = localDate();
+  if (due < today) return 'באיחור';
+  if (due === today) return 'היום';
+  const tm = new Date(); tm.setDate(tm.getDate() + 1);
+  return due === localDate(tm) ? 'מחר' : '';
+}
 function memorySnapshot() {
   const d = loadData();
   const lines = [];
   const open = d.tasks.filter(t => !t.done).sort((a, b) => (PR[a.priority] ?? 1) - (PR[b.priority] ?? 1));
   lines.push('משימות פתוחות: ' + (open.length ? '' : 'אין'));
-  open.slice(0, 40).forEach(t => lines.push(`- [${t.id}] ${t.title} (${t.priority || 'medium'}${t.due ? ', עד ' + t.due : ''})`));
+  open.slice(0, 40).forEach(t => { const tag = dueTag(t.due); lines.push(`- [${t.id}] ${t.title} (${t.priority || 'medium'}${t.due ? ', עד ' + t.due : ''}${tag ? ', ' + tag + '!' : ''})`); });
+  const today = localDate();
+  const doneToday = d.tasks.filter(t => t.done && t.doneAt && localDate(new Date(t.doneAt)) === today);
+  if (doneToday.length) lines.push('בוצעו היום: ' + doneToday.map(t => t.title).join(', '));
   if (d.facts.length) { lines.push('דברים שביקשו ממך לזכור:'); d.facts.slice(-60).forEach(f => lines.push(`- (${f.category || 'other'}) ${f.text}`)); }
   if (d.contacts.length) lines.push('אנשי קשר שמורים: ' + d.contacts.map(c => c.name).join(', '));
   if (d.shopping.length) lines.push('רשימת קניות: ' + d.shopping.map(s => s.item).join(', '));
@@ -431,6 +449,12 @@ const TOOLS_DECL = {
           title: STR('Short, concrete task'),
           priority: { type: 'STRING', enum: ['high', 'medium', 'low'] },
           due: STR('Optional due date YYYY-MM-DD') } } } } } },
+    { name: 'update_task', description: 'Change a task: postpone it (new due date), change priority, or rename it. Use when moving tasks to tomorrow in the evening review.',
+      parameters: { type: 'OBJECT', required: ['query'], properties: {
+        query: STR('Task id or part of its title'),
+        due: STR('New due date YYYY-MM-DD, or empty string to clear'),
+        priority: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+        title: STR('New title') } } },
     { name: 'complete_task', description: 'Mark a task as done.',
       parameters: { type: 'OBJECT', required: ['query'], properties: { query: STR('Task id or part of its title') } } },
     { name: 'get_list', description: 'Read one of the user\'s lists (fresh data).',
@@ -442,7 +466,8 @@ const TOOLS_DECL = {
     { name: 'remember', description: 'Permanently remember a fact: where the user put something, brand/product info, personal preferences, important dates.',
       parameters: { type: 'OBJECT', required: ['text'], properties: {
         text: STR('The fact, written clearly so it makes sense later'),
-        category: { type: 'STRING', enum: ['location', 'brand', 'personal', 'other'] } } } },
+        category: { type: 'STRING', enum: ['location', 'brand', 'personal', 'other'] },
+        replaces: STR('If this updates an older fact (e.g. the item moved to a new place), part of the old fact\'s text so it gets replaced') } } },
     { name: 'save_contact', description: 'Save a contact name + phone for WhatsApp.',
       parameters: { type: 'OBJECT', required: ['name', 'phone'], properties: { name: STR('Name as the user calls them'), phone: STR('Phone number') } } },
     { name: 'shopping_add', description: 'Add items to the shopping list.',
@@ -477,9 +502,10 @@ function toolContext() {
 - משימה גדולה או מפחידה: פרק ל-3 עד 5 צעדים קטנים (אפשר כמשימות נפרדות).
 - "תזכיר לי": add_calendar_event עם alert_minutes_before=0. דברים חוזרים (חשבונות, ימי הולדת, תרופות, שכירות): השתמש ב-repeat.
 - "בוקר טוב" / תכנון בוקר: שאל מה חייב לקרות היום ואם יש פגישות, הצע 3 דברים עיקריים, ושים תזכורות לחשובים.
-- "ערב טוב" / סיכום ערב: שאל מה הספיק, סמן כבוצע, העבר את השאר למחר בלי ביקורת.
+- "ערב טוב" / סיכום ערב: שאל מה הספיק, סמן כבוצע, ואת מה שנשאר העבר למחר עם update_task, בלי ביקורת. פרגני על מה שבוצע היום.
+- משימות שמסומנות "היום!" או "באיחור!" קודמות לכל השאר. הזכירי אותן בעדינות.
 - אם הוא רוצה שגרת בוקר/ערב: קבע אירוע יומי חוזר "לפתוח את ג'רוויס" בשעה שהוא בוחר.
-- "איפה שמתי...": חפש בזיכרון למטה. כשהוא אומר איפה הניח משהו, או מידע על המותג/המוצרים, קרא ל-remember.
+- "איפה שמתי...": חפש בזיכרון למטה. כשהוא אומר איפה הניח משהו, או מידע על המותג/המוצרים, קרא ל-remember. אם זה מעדכן משהו שכבר זכור (למשל הדבר עבר מקום), שלחי replaces כדי שהישן יימחק.
 - רעיונות לתוכן: save_idea. פוסטים, כיתובים, מיילים, תסריטים: כתוב אותם וקרא ל-show_text כדי שיוכל להעתיק, ובקול אמור רק משפט קצר.
 - וואטסאפ: send_whatsapp. אם יש איש קשר שמור השתמש ב-to_name; אם אין, שאל מספר ושמור עם save_contact. ההודעה נפתחת והוא לוחץ שלח.
 - כשמשהו מופיע במסך (תזכורת, טקסט, וואטסאפ), אמור בקצרה שצריך ללחוץ על הכפתור.
@@ -640,6 +666,17 @@ function runTool(name, a) {
       const t = sorted[i]; t.done = true; t.doneAt = Date.now(); saveData(d);
       return { ok: true, done: t.title, open_left: d.tasks.filter(x => !x.done).length };
     }
+    case 'update_task': {
+      const open = d.tasks.filter(t => !t.done);
+      const i = findItem({ tasks: open }, 'tasks', a.query);
+      if (i < 0) return { ok: false, error: 'not found' };
+      const t = open[i];
+      if (typeof a.due === 'string') t.due = /^\d{4}-\d{2}-\d{2}$/.test(a.due) ? a.due : '';
+      if (PR[a.priority] != null) t.priority = a.priority;
+      if (a.title) t.title = String(a.title).slice(0, 200);
+      saveData(d);
+      return { ok: true, task: { title: t.title, due: t.due, priority: t.priority } };
+    }
     case 'get_list': {
       const L = d[a.list]; if (!L) return { ok: false, error: 'unknown list' };
       if (a.list === 'tasks') return { ok: true, open: L.filter(t => !t.done).map(t => ({ id: t.id, title: t.title, priority: t.priority, due: t.due })), done_count: L.filter(t => t.done).length };
@@ -657,6 +694,7 @@ function runTool(name, a) {
       saveData(d); return { ok: true, total_ideas: d.ideas.length };
     }
     case 'remember': {
+      if (a.replaces) { const j = findItem(d, 'facts', a.replaces); if (j >= 0) d.facts.splice(j, 1); }
       d.facts.push({ id: uid(), text: String(a.text || '').slice(0, 500), category: a.category || 'other', created: Date.now() });
       saveData(d); return { ok: true };
     }
@@ -716,6 +754,16 @@ function handleToolCall(tc) {
 function renderPanel() {
   const body = $('panelBody'); if (!body || $('panel').classList.contains('hidden')) return;
   const d = loadData(); body.textContent = '';
+  // Quick add by typing (for when you can't talk, e.g. in a meeting)
+  const qa = el('div', 'qa'); const qi = el('input'); qi.placeholder = 'להוסיף בהקלדה…'; qi.id = 'qaIn';
+  const addTo = list => { const v = qi.value.trim(); if (!v) return; const x = loadData();
+    if (list === 'tasks') x.tasks.push({ id: uid(), title: v.slice(0, 200), priority: 'medium', due: '', done: false, created: Date.now() });
+    else if (!x.shopping.some(s => s.item === v)) x.shopping.push({ id: uid(), item: v.slice(0, 100) });
+    saveData(x); setTimeout(() => { const n = $('qaIn'); if (n) n.focus(); }, 0); };
+  const b1 = el('button', 'pBtn p', '+ משימה'); b1.onclick = () => addTo('tasks');
+  const b2 = el('button', 'pBtn s', '+ קנייה'); b2.onclick = () => addTo('shopping');
+  qi.addEventListener('keydown', e => { if (e.key === 'Enter') addTo('tasks'); });
+  qa.appendChild(qi); qa.appendChild(b1); qa.appendChild(b2); body.appendChild(qa);
   const section = (key, items, rowFn) => {
     body.appendChild(el('h2', null, LIST_NAMES[key] + (items.length ? ' (' + items.length + ')' : '')));
     if (!items.length) { body.appendChild(el('div', 'empty', 'ריק')); return; }
@@ -729,7 +777,7 @@ function renderPanel() {
   };
   const del = (list, id) => () => { const x = loadData(); x[list] = x[list].filter(i => i.id !== id); saveData(x); };
   const open = d.tasks.filter(t => !t.done).sort((a, b) => (PR[a.priority] ?? 1) - (PR[b.priority] ?? 1));
-  section('tasks', open, t => mkRow(t.title, t.due ? 'עד ' + t.due : '', 'pr-' + (t.priority || 'medium'), [
+  section('tasks', open, t => mkRow(t.title, t.due ? (dueTag(t.due) ? dueTag(t.due) + ' · ' : '') + 'עד ' + t.due : '', 'pr-' + (t.priority || 'medium') + (dueTag(t.due) === 'באיחור' || dueTag(t.due) === 'היום' ? ' due-now' : ''), [
     ['✓', () => { const x = loadData(); const f = x.tasks.find(i => i.id === t.id); if (f) { f.done = true; f.doneAt = Date.now(); } saveData(x); }],
     ['✕', del('tasks', t.id)]]));
   const doneN = d.tasks.filter(t => t.done).length;
@@ -739,6 +787,16 @@ function renderPanel() {
   section('ideas', d.ideas.slice().reverse(), i => mkRow(i.text, i.tag ? '#' + i.tag : '', '', [['⧉', ev => copyText(i.text, ev.target)], ['✕', del('ideas', i.id)]]));
   section('facts', d.facts.slice().reverse(), f => mkRow(f.text, '', '', [['✕', del('facts', f.id)]]));
   section('contacts', d.contacts, c => mkRow(c.name, '+' + c.phone, '', [['✕', del('contacts', c.id)]]));
+  // Backup / restore, so nothing is lost if the app is reinstalled
+  body.appendChild(el('h2', null, 'גיבוי'));
+  body.appendChild(el('div', 'empty', 'כל המחברת נשמרת רק בטלפון. כדאי לשמור גיבוי (למשל בהודעה לעצמך בוואטסאפ).'));
+  const bk = el('div', 'qa');
+  const ex = el('button', 'pBtn s', 'העתק גיבוי'); ex.onclick = ev => copyText('JARVIS-BACKUP:' + JSON.stringify(loadData()), ev.target);
+  const im = el('button', 'pBtn s', 'שחזר מגיבוי'); im.onclick = () => {
+    const txt = prompt('הדבק כאן את הגיבוי:'); if (!txt) return;
+    try { const obj = JSON.parse(txt.trim().replace(/^JARVIS-BACKUP:/, '')); if (!obj || !Array.isArray(obj.tasks)) throw 0;
+      saveData(Object.assign(EMPTY(), obj)); alert('שוחזר ✓'); } catch (e) { alert('הגיבוי לא תקין'); } };
+  bk.appendChild(ex); bk.appendChild(im); body.appendChild(bk);
 }
 $('nbBtn').addEventListener('click', e => { e.stopPropagation(); $('panel').classList.remove('hidden'); renderPanel(); });
 $('panelClose').onclick = () => $('panel').classList.add('hidden');
@@ -769,21 +827,26 @@ function buildSetup(level) {
   return { setup };
 }
 
-let sessionLevel = 0;
-async function startSession(level) {
+let sessionLevel = 0, startToken = 0, autoReconnects = 0, goAwayPending = false, lastActivity = 0, autoStart = false;
+const IDLE_SLEEP_MS = 3 * 60 * 1000;   // end the session after 3 quiet minutes, to save the free quota
+async function startSession(level, auto) {
+  const my = ++startToken;
+  autoStart = !!auto;
+  if (!auto) autoReconnects = 0;
   const key = S.get('key');
   if (!key) { openSetup(); return; }
   if (level == null) level = parseInt(S.get('compat') || '0', 10) || 0;
   setState('connecting');
   let running;
   try { running = await ensureAudio(); }
-  catch (e) { setState('error', 'אין גישה למיקרופון. אשר גישה למיקרופון ונסה שוב.'); return; }
+  catch (e) { if (my === startToken) setState('error', 'אין גישה למיקרופון. אשר גישה למיקרופון ונסה שוב.'); return; }
+  if (my !== startToken) return;   // the user tapped to cancel while we were connecting
   if (!running) { setState('idle', 'עוד הקשה אחת כדי להתחיל'); return; }
   recoverCount = 0;
 
   sessionLevel = level;
   sessionModel = pickModel();
-  setupDone = false; leftover = new Float32Array(0);
+  setupDone = false; leftover = new Float32Array(0); goAwayPending = false;
   userText = botText = ''; $('capUser').textContent = ''; $('capBot').textContent = '';
 
   const sock = new WebSocket(WS_URL + '?key=' + encodeURIComponent(key));
@@ -802,11 +865,17 @@ async function startSession(level) {
     if (QUOTA_RE.test(ev.reason || '') && sessionModel === 0) {
       // Main model's free quota is used up for today: switch to the backup model automatically.
       S.set('mainQuotaDay', quotaDay());
-      teardown(true); startSession(level);
+      teardown(true); startSession(level, true);
+      return;
+    }
+    if (wasSetup && (goAwayPending || ev.code !== 1000) && !QUOTA_RE.test(ev.reason || '') && autoReconnects < 3) {
+      // Session ended by Google (time limit) or the network blinked: reconnect quietly.
+      autoReconnects++;
+      teardown(true); startSession(level, true);
       return;
     }
     if (!wasSetup && level < 2 && !/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(ev.reason || '') && !QUOTA_RE.test(ev.reason || '')) {
-      teardown(true); startSession(level + 1); return;   // an option wasn't accepted: retry with fewer
+      teardown(true); startSession(level + 1, autoStart); return;   // an option wasn't accepted: retry with fewer
     }
     teardown(false);
     if (!wasSetup) setState('error', explain(ev));
@@ -820,10 +889,18 @@ function handle(m) {
     S.set('compat', String(sessionLevel));
     startMic();
     setState('listening');
+    lastActivity = Date.now();
+    if (!autoStart && S.get('greetDay') !== localDate()) {
+      // First conversation of the day: a short, useful greeting.
+      S.set('greetDay', localDate());
+      ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text:
+        '[מערכת] זו השיחה הראשונה היום. תני ברכה קצרה שמתאימה לשעה. אם יש משימה שמסומנת "היום!" או "באיחור!", הזכירי רק אחת. עד שני משפטים, ואז חכי לו.' }] }], turnComplete: true } }));
+    }
     return;
   }
   const sc = m.serverContent;
   if (sc) {
+    lastActivity = Date.now();
     if (sc.interrupted) stopPlayback();
     if (sc.inputTranscription && sc.inputTranscription.text) {
       if (turnDone) { userText = ''; botText = ''; turnDone = false; $('capBot').textContent = ''; }
@@ -840,8 +917,8 @@ function handle(m) {
     }
     if (sc.turnComplete) turnDone = true;
   }
-  if (m.toolCall) handleToolCall(m.toolCall);
-  if (m.goAway) $('hint').textContent = 'הסשן עומד להסתיים. הקש שוב כדי להתחיל חדש.';
+  if (m.toolCall) { lastActivity = Date.now(); handleToolCall(m.toolCall); }
+  if (m.goAway) goAwayPending = true;
 }
 
 let muteTimer = null, recovering = false, lastChunkAt = 0, micWatch = null, recoverCount = 0, spNode = null, usingSP = false;
@@ -880,6 +957,10 @@ function startMic(forceSP) {
     if (!setupDone || recovering) return;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
     if (pctx && pctx.state !== 'running') pctx.resume().catch(() => {});
+    if (state === 'listening' && !playing.size && Date.now() - lastActivity > IDLE_SLEEP_MS) {
+      stopSession(); setState('idle', 'נכנסתי למצב שינה כדי לחסוך. הקש כדי לדבר');
+      return;
+    }
     if (Date.now() - lastChunkAt > 2000) {
       // No audio arriving at all: first switch to the backup capture path, then reconnect the mic.
       recoverMic(!usingSP);
@@ -982,6 +1063,7 @@ function teardown(keepMic) {
 }
 
 function stopSession() {
+  startToken++;
   if (ws) { const w = ws; ws = null; try { w.close(1000); } catch (e) {} }
   teardown(false);
   if (state !== 'error') setState('idle');
