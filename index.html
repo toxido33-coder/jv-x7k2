@@ -157,6 +157,21 @@
 'use strict';
 
 const MODEL = 'gemini-3.8-live';
+const APP_VERSION = '9';
+
+// Auto-update: the iPhone may keep an old copy of the app. On every launch, check the live file
+// (bypassing the cache) and reload once if a newer version is out.
+(async () => {
+  try {
+    const r = await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' });
+    const t = await r.text();
+    const m = /const APP_VERSION = '(\d+)'/.exec(t);
+    if (m && m[1] !== APP_VERSION && sessionStorage.getItem('jv_upd') !== m[1]) {
+      sessionStorage.setItem('jv_upd', m[1]);
+      location.replace(location.pathname + '?v=' + m[1]);
+    }
+  } catch (e) {}
+})();
 const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const VOICE = 'Kore';        // one fixed voice, always the same
 const OLD_DEFAULT_PROMPT = `קוראים לך ג'רוויס. אתה העוזר האישי הקולי שלי, בסגנון ג'רוויס מאיירון מן: חד, רגוע, נאמן, עם הומור יבש של בטלר בריטי.
