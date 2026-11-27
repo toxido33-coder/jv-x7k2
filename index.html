@@ -156,8 +156,13 @@
 (() => {
 'use strict';
 
-const MODEL = 'gemini-3.8-live';
-const APP_VERSION = '9';
+// Main voice model, plus a backup model with its own separate daily free quota.
+const MODELS = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview'];
+const APP_VERSION = '10';
+// Google's free daily quota resets at midnight Pacific time (~10:00 in Israel).
+function quotaDay() { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+function pickModel() { return S.get('mainQuotaDay') === quotaDay() ? 1 : 0; }
+let sessionModel = 0;
 
 // Auto-update: the iPhone may keep an old copy of the app. On every launch, check the live file
 // (bypassing the cache) and reload once if a newer version is out.
@@ -742,7 +747,7 @@ $('panelClose').onclick = () => $('panel').classList.add('hidden');
 function buildSetup(level) {
   const search = level < 2 && S.get('search') !== '0';
   const setup = {
-    model: 'models/' + MODEL,
+    model: 'models/' + MODELS[sessionModel],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } }
@@ -777,6 +782,7 @@ async function startSession(level) {
   recoverCount = 0;
 
   sessionLevel = level;
+  sessionModel = pickModel();
   setupDone = false; leftover = new Float32Array(0);
   userText = botText = ''; $('capUser').textContent = ''; $('capBot').textContent = '';
 
@@ -793,6 +799,12 @@ async function startSession(level) {
     if (sock !== ws) return;
     ws = null;
     const wasSetup = setupDone;
+    if (QUOTA_RE.test(ev.reason || '') && sessionModel === 0) {
+      // Main model's free quota is used up for today: switch to the backup model automatically.
+      S.set('mainQuotaDay', quotaDay());
+      teardown(true); startSession(level);
+      return;
+    }
     if (!wasSetup && level < 2 && !/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(ev.reason || '') && !QUOTA_RE.test(ev.reason || '')) {
       teardown(true); startSession(level + 1); return;   // an option wasn't accepted: retry with fewer
     }
