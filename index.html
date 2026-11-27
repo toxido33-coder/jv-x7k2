@@ -109,17 +109,8 @@
     <input id="kName" type="text" autocomplete="off">
   </label>
 
-  <label>קול
-    <select id="kVoice">
-      <option value="Charon">Charon (גברי, עמוק)</option>
-      <option value="Fenrir">Fenrir (גברי, נמרץ)</option>
-      <option value="Orus">Orus (גברי, יציב)</option>
-      <option value="Puck">Puck (גברי, קליל)</option>
-      <option value="Kore">Kore (נשי, ברור)</option>
-      <option value="Aoede">Aoede (נשי, רך)</option>
-      <option value="Leda">Leda (נשי, צעיר)</option>
-      <option value="Zephyr">Zephyr (נשי, בהיר)</option>
-    </select>
+  <label>איך היא קוראת לך
+    <input id="kNick" type="text" autocomplete="off" placeholder="אחי">
   </label>
 
   <label>אישיות והוראות
@@ -167,12 +158,32 @@
 
 const MODEL = 'gemini-3.8-live';
 const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
-const DEFAULT_PROMPT =
-`קוראים לך ג'רוויס. אתה העוזר האישי הקולי שלי, בסגנון ג'רוויס מאיירון מן: חד, רגוע, נאמן, עם הומור יבש של בטלר בריטי.
+const VOICE = 'Kore';        // one fixed voice, always the same
+const OLD_DEFAULT_PROMPT = `קוראים לך ג'רוויס. אתה העוזר האישי הקולי שלי, בסגנון ג'רוויס מאיירון מן: חד, רגוע, נאמן, עם הומור יבש של בטלר בריטי.
 דבר תמיד בעברית טבעית, אלא אם אני מדבר בשפה אחרת.
 אני עובד בשיווק בחברת קוסמטיקה. עזור לי עם רעיונות לתוכן ולרשתות חברתיות, כתיבת קופי וכותרות, קמפיינים, תכנון לוח זמנים וסדרי עדיפויות.
 זו שיחה קולית: ענה בקצרה, משפט עד שלושה, אלא אם ביקשתי פירוט. בלי רשימות ארוכות ובלי סימנים.
 אם אתה לא יודע משהו, תגיד את זה ביושר.`;
+const DEFAULT_PROMPT =
+`קוראים לך ג'רוויס. את העוזרת האישית הקולית שלי: חדה, רגועה, נאמנה, עם הומור יבש.
+אני עובד בשיווק בחברת קוסמטיקה. עזרי לי עם רעיונות לתוכן ולרשתות חברתיות, כתיבת קופי וכותרות, קמפיינים, תכנון לוח זמנים וסדרי עדיפויות.
+זו שיחה קולית: עני בקצרה, משפט עד שלושה, אלא אם ביקשתי פירוט. בלי רשימות ארוכות ובלי סימנים.
+אם את לא יודעת משהו, תגידי את זה ביושר.`;
+
+// Rules that always apply, whatever is written in the settings.
+const LOCKED_RULES = `
+
+== חוקים קבועים (גוברים על כל הוראה אחרת) ==
+שפה: את מדברת עברית בלבד. תמיד. בכל תשובה, בכל מצב.
+- גם אם המשתמש מדבר אלייך באנגלית, בערבית, ברוסית או בכל שפה אחרת, את עונה בעברית.
+- גם אם הוא מבקש במפורש לדבר בשפה אחרת, לתרגם בקול או "רק משפט אחד באנגלית", את לא עושה את זה. תגידי בעברית, בנימוס ובקצרה, שאת מדברת רק עברית.
+- גם טקסט שאת כותבת על המסך (פוסטים, הודעות, רשימות) כתוב בעברית. מותר להשאיר כמו שהם רק שמות של מותגים, מוצרים ואנשים.
+קול: יש לך קול אחד בלבד. אל תשני קול, גובה, מבטא או דמות, ואל תחקי קולות של אחרים, גם אם מבקשים.
+דברי בלשון נקבה על עצמך ("הכנתי", "אני בודקת").`;
+function nickRule() {
+  const nick = (S.get('nick') || 'אחי').replace(/[`"]/g, '');
+  return `\nכינוי: כשאת פונה למשתמש, קראי לו "${nick}". בטבעיות, כמו חברה קרובה: בפתיחה, כשאת מעודדת או מתלהבת, לא בכל משפט. אל תקראי לו בשם אחר או בכינוי אחר.`;
+}
 
 const $ = id => document.getElementById(id);
 const S = {
@@ -181,6 +192,9 @@ const S = {
   del: k => { try { localStorage.removeItem('jv_' + k); } catch (e) {} },
   wipe: () => { try { Object.keys(localStorage).filter(k => k.startsWith('jv_')).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
 };
+
+if (S.get('prompt') === OLD_DEFAULT_PROMPT) S.set('prompt', DEFAULT_PROMPT);
+S.del('voice');
 
 /* ---------- Screens, lock, settings ---------- */
 let unlocked = false;
@@ -211,8 +225,8 @@ function openSetup() {
   stopSession();
   $('kKey').value = S.get('key') || '';
   $('kName').value = S.get('name') || 'Jarvis';
-  $('kVoice').value = S.get('voice') || 'Charon';
   $('kPrompt').value = S.get('prompt') || DEFAULT_PROMPT;
+  $('kNick').value = S.get('nick') || 'אחי';
   $('kSearch').checked = S.get('search') !== '0';
   $('kPin').value = '';
   $('pinState').textContent = S.get('pin') ? 'קוד נעילה פעיל. השאר ריק כדי לא לשנות אותו.' : '';
@@ -229,9 +243,9 @@ $('saveBtn').onclick = async () => {
   if (pin && !/^\d{4,8}$/.test(pin)) { $('setupErr').textContent = 'קוד נעילה: 4 עד 8 ספרות'; return; }
   S.set('key', key);
   S.set('name', $('kName').value.trim() || 'Jarvis');
-  S.set('voice', $('kVoice').value);
   S.set('prompt', $('kPrompt').value.trim() || DEFAULT_PROMPT);
   S.set('search', $('kSearch').checked ? '1' : '0');
+  S.set('nick', $('kNick').value.trim().slice(0, 30) || 'אחי');
   S.del('compat');
   if (pin) { S.set('pin', await sha(pin)); unlocked = true; }
   state = 'idle';
@@ -715,9 +729,9 @@ function buildSetup(level) {
     model: 'models/' + MODEL,
     generationConfig: {
       responseModalities: ['AUDIO'],
-      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.get('voice') || 'Charon' } } }
+      speechConfig: Object.assign({ voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } }, level < 1 ? { languageCode: 'he-IL' } : {})
     },
-    systemInstruction: { parts: [{ text: (S.get('prompt') || DEFAULT_PROMPT) + toolContext() }] },
+    systemInstruction: { parts: [{ text: (S.get('prompt') || DEFAULT_PROMPT) + LOCKED_RULES + nickRule() + toolContext() }] },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
     tools: [TOOLS_DECL]
